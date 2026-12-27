@@ -22,6 +22,8 @@ export interface Task {
   important: boolean;
   isMyDay: boolean;
   dueDate?: string; // YYYY-MM-DD
+  deadlineNote?: string;
+  listScope?: TaskListView;
   assignedToMe: boolean;
   assigneeLabel?: string;
   tags: string[];

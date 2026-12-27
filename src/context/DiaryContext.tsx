@@ -48,6 +48,7 @@ import {
 } from '../utils/markdown';
 import {generateSampleYearData} from '../utils/sampleData';
 import {mergeDiaryData, type MergeSummary} from '../utils/syncMerge';
+import {taskMatchesList} from '../utils/taskRules';
 
 export interface ToastMessage {
   id: string;
@@ -320,11 +321,11 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   const listCounts = useMemo(() => {
     const open = data.tasks.filter((t) => !t.completed);
     return {
-      myDay: open.filter((t) => t.isMyDay).length,
-      important: open.filter((t) => t.important).length,
-      planned: open.filter((t) => Boolean(t.dueDate)).length,
-      tasks: open.length,
-      assigned: open.filter((t) => t.assignedToMe).length,
+      myDay: open.filter((t) => taskMatchesList(t, 'my-day')).length,
+      important: open.filter((t) => taskMatchesList(t, 'important')).length,
+      planned: open.filter((t) => taskMatchesList(t, 'planned')).length,
+      tasks: open.filter((t) => taskMatchesList(t, 'tasks')).length,
+      assigned: open.filter((t) => taskMatchesList(t, 'assigned')).length,
     };
   }, [data.tasks]);
 
@@ -352,16 +353,33 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   // Tasks
   const addTask = useCallback(
     (input: Partial<Task> & {title: string}): Task => {
+      const inferredScope =
+        input.listScope ||
+        (input.important
+          ? 'important'
+          : input.isMyDay
+            ? 'my-day'
+            : input.dueDate
+              ? 'planned'
+              : input.assignedToMe
+                ? 'assigned'
+                : 'tasks');
       const newTask: Task = {
         id: crypto.randomUUID(),
         title: input.title.trim(),
         notes: input.notes || '',
         completed: Boolean(input.completed),
-        important: Boolean(input.important),
-        isMyDay: Boolean(input.isMyDay),
+        important: inferredScope === 'important' || Boolean(input.important),
+        isMyDay: inferredScope === 'my-day',
         dueDate: input.dueDate || undefined,
-        assignedToMe: Boolean(input.assignedToMe),
-        assigneeLabel: input.assignedToMe ? input.assigneeLabel || 'Me' : undefined,
+        deadlineNote: input.deadlineNote?.trim() || undefined,
+        listScope: inferredScope,
+        assignedToMe:
+          inferredScope === 'assigned' || inferredScope === 'important',
+        assigneeLabel:
+          inferredScope === 'assigned' || inferredScope === 'important'
+            ? input.assigneeLabel || 'Me'
+            : undefined,
         tags: input.tags || [],
         createdAt: new Date().toISOString(),
         completedAt: input.completed ? new Date().toISOString() : undefined,

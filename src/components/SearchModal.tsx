@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import {formatHumanDate} from '../utils/dateUtils';
+import {getListLabel, getTaskListScope} from '../utils/taskRules';
 
 interface SearchResult {
   id: string;
@@ -47,26 +48,25 @@ export const SearchModal: React.FC = () => {
       if (
         task.title.toLowerCase().includes(q) ||
         task.notes.toLowerCase().includes(q) ||
+        (task.deadlineNote && task.deadlineNote.toLowerCase().includes(q)) ||
         task.tags.some((t) => t.toLowerCase().includes(q))
       ) {
+        const scope = getTaskListScope(task);
         matches.push({
           id: `task-${task.id}`,
           group: 'Tasks',
           title: task.title,
           subtitle: [
+            getListLabel(scope),
             task.completed ? 'Completed' : 'Open',
-            task.important ? 'Important' : '',
-            task.dueDate ? `Due ${formatHumanDate(task.dueDate, false)}` : '',
+            task.dueDate ? `Deadline ${formatHumanDate(task.dueDate, false)}` : '',
+            task.deadlineNote || '',
             task.tags.length > 0 ? task.tags.join(', ') : '',
           ]
             .filter(Boolean)
             .join(' · '),
           onSelect: () => {
-            if (task.isMyDay) setActiveView('my-day');
-            else if (task.important) setActiveView('important');
-            else if (task.dueDate) setActiveView('planned');
-            else if (task.assignedToMe) setActiveView('assigned');
-            else setActiveView('tasks');
+            setActiveView(scope);
             setSearchOpen(false);
           },
         });

@@ -1,20 +1,25 @@
 import React, {useMemo, useState} from 'react';
 import {
+  CalendarClock,
   CalendarDays,
   Check,
   Play,
   Plus,
   RefreshCw,
   Star,
-  Sun,
   Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import type {Task, TaskListView as TaskListViewType} from '../types';
 import {getDailyMotivation} from '../utils/dailyMotivation';
-import {formatHumanDate, getTodayKey} from '../utils/dateUtils';
+import {getTodayKey} from '../utils/dateUtils';
+import {
+  getDeadlineInfo,
+  getListLabel,
+  getTaskListScope,
+  taskMatchesList,
+} from '../utils/taskRules';
 import {DailyLogPanel} from './DailyLogPanel';
 
 interface TaskListViewProps {
@@ -27,33 +32,39 @@ const LIST_META: Record<
 > = {
   'my-day': {
     title: 'My Day',
-    subtitle: 'Plan your priorities, track focus, and log what you accomplished.',
-    emptyTitle: 'Nothing planned for today yet',
-    emptyHint: 'Add a task above to start your day, or run a focus session.',
+    subtitle:
+      'Focus on what you want to finish today. Items added here stay only in My Day.',
+    emptyTitle: 'Nothing added to My Day yet',
+    emptyHint: 'Add what you want to do today above, or run a focus session.',
   },
   important: {
     title: 'Important',
-    subtitle: 'Starred high-priority tasks across your lists.',
-    emptyTitle: 'No important tasks yet',
-    emptyHint: 'Star any task to keep it pinned here.',
+    subtitle:
+      'High-priority items with deadlines. Also shown in Assigned to me.',
+    emptyTitle: 'No important items yet',
+    emptyHint: 'Add an important task and its deadline above.',
   },
   planned: {
     title: 'Planned',
-    subtitle: 'Tasks scheduled with a due date.',
-    emptyTitle: 'No scheduled tasks',
-    emptyHint: 'Assign a due date to any task to track it in Planned.',
+    subtitle:
+      'Standalone schedule with deadlines. Items added here stay only in Planned.',
+    emptyTitle: 'No planned items yet',
+    emptyHint: 'Add a planned item with a deadline above.',
   },
   tasks: {
     title: 'Tasks',
-    subtitle: 'Every task stored locally in your workspace.',
-    emptyTitle: 'Your task list is empty',
-    emptyHint: 'Create your first task above to get started.',
+    subtitle:
+      'Standalone task list. Items added here stay only in Tasks.',
+    emptyTitle: 'Your Tasks list is empty',
+    emptyHint: 'Add a task above to keep it strictly in this section.',
   },
   assigned: {
     title: 'Assigned to me',
-    subtitle: 'Items explicitly owned by you.',
-    emptyTitle: 'No assigned tasks',
-    emptyHint: 'Mark tasks as assigned to you to track personal commitments.',
+    subtitle:
+      'Personal items assigned to you, including all items from Important.',
+    emptyTitle: 'No assigned items yet',
+    emptyHint:
+      'Add an item here or in Important to track it under Assigned to me.',
   },
 };
 
@@ -70,6 +81,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
   const [newTitle, setNewTitle] = useState('');
   const [newDueDate, setNewDueDate] = useState('');
+  const [newDeadlineNote, setNewDeadlineNote] = useState('');
   const [statusFilter, setStatusFilter] = useState<'open' | 'completed' | 'all'>(
     'open',
   );
@@ -79,30 +91,16 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
   const today = getTodayKey();
   const meta = LIST_META[listType];
+  const hasDeadlines = listType === 'important' || listType === 'planned';
+  const isMyDay = listType === 'my-day';
+
   const dailyMotivation = useMemo(
     () => getDailyMotivation(data, thoughtOffset),
     [data, thoughtOffset],
   );
 
   const filteredTasks = useMemo(() => {
-    let list = data.tasks;
-    switch (listType) {
-      case 'my-day':
-        list = list.filter((t) => t.isMyDay);
-        break;
-      case 'important':
-        list = list.filter((t) => t.important);
-        break;
-      case 'planned':
-        list = list.filter((t) => Boolean(t.dueDate));
-        break;
-      case 'assigned':
-        list = list.filter((t) => t.assignedToMe);
-        break;
-      case 'tasks':
-      default:
-        break;
-    }
+    let list = data.tasks.filter((t) => taskMatchesList(t, listType));
 
     if (statusFilter === 'open') list = list.filter((t) => !t.completed);
     else if (statusFilter === 'completed')
@@ -110,10 +108,11 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
     return [...list].sort((a, b) => {
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      if (a.important !== b.important) return a.important ? -1 : 1;
       if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
         return a.dueDate.localeCompare(b.dueDate);
       }
+      if (a.dueDate && !b.dueDate) return -1;
+      if (!a.dueDate && b.dueDate) return 1;
       return b.createdAt.localeCompare(a.createdAt);
     });
   }, [data.tasks, listType, statusFilter]);
@@ -130,14 +129,16 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
     addTask({
       title,
+      listScope: listType,
       isMyDay: listType === 'my-day',
       important: listType === 'important',
-      assignedToMe: listType === 'assigned',
-      dueDate:
-        newDueDate || (listType === 'planned' ? today : undefined),
+      assignedToMe: listType === 'assigned' || listType === 'important',
+      dueDate: hasDeadlines ? newDueDate || undefined : undefined,
+      deadlineNote: hasDeadlines ? newDeadlineNote.trim() || undefined : undefined,
     });
     setNewTitle('');
     setNewDueDate('');
+    setNewDeadlineNote('');
   };
 
   const handleAddTag = (e: React.FormEvent) => {
@@ -157,13 +158,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
     setActiveView('focus');
   };
 
-  const isMyDay = listType === 'my-day';
-
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8">
       <div
         className={`grid gap-6 ${
-          isMyDay ? 'grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px]' : 'grid-cols-1'
+          isMyDay
+            ? 'grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px]'
+            : 'grid-cols-1'
         }`}
       >
         {/* Main Task Column */}
@@ -221,30 +222,45 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           {/* Quick Add Task Bar */}
           <form
             onSubmit={handleQuickAdd}
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-2"
+            className="space-y-2 rounded-lg border border-line bg-surface p-2.5"
           >
-            <Plus className="ml-1.5 h-4 w-4 shrink-0 text-muted" />
-            <input
-              type="text"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder={`Add a task to ${meta.title}...`}
-              className="min-w-[180px] flex-1 bg-transparent py-1.5 text-sm text-ink placeholder:text-faint focus:outline-none"
-            />
-            <input
-              type="date"
-              value={newDueDate}
-              onChange={(e) => setNewDueDate(e.target.value)}
-              className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs text-muted focus:border-accent focus:outline-none"
-              aria-label="Due date"
-            />
-            <button
-              type="submit"
-              disabled={!newTitle.trim()}
-              className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              Add Task
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Plus className="ml-1 h-4 w-4 shrink-0 text-muted" />
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder={`Add to ${meta.title}...`}
+                className="min-w-[180px] flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-faint focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newTitle.trim()}
+                className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap shrink-0"
+              >
+                Add
+              </button>
+            </div>
+
+            {hasDeadlines && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                <CalendarClock className="ml-1 h-3.5 w-3.5 shrink-0 text-amber" />
+                <input
+                  type="date"
+                  value={newDueDate}
+                  onChange={(e) => setNewDueDate(e.target.value)}
+                  className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                  aria-label="Deadline date"
+                />
+                <input
+                  type="text"
+                  value={newDeadlineNote}
+                  onChange={(e) => setNewDeadlineNote(e.target.value)}
+                  placeholder="Deadline note (e.g., Submit before 6 PM)"
+                  className="min-w-[180px] flex-1 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+              </div>
+            )}
           </form>
 
           {/* Task Rows */}
@@ -257,19 +273,27 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
             <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
               {filteredTasks.map((task) => {
                 const isSelected = task.id === selectedTaskId;
-                const isOverdue =
-                  !task.completed && task.dueDate && task.dueDate < today;
+                const scope = getTaskListScope(task);
+                const showDeadlineLine =
+                  scope === 'important' ||
+                  scope === 'planned' ||
+                  Boolean(task.dueDate || task.deadlineNote);
+                const deadline = getDeadlineInfo(
+                  task.dueDate,
+                  task.deadlineNote,
+                );
+
                 return (
                   <div
                     key={task.id}
-                    className={`flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-hover ${
+                    className={`flex items-start gap-3 px-4 py-3 transition-colors hover:bg-surface-hover ${
                       isSelected ? 'bg-subtle' : ''
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => toggleTaskComplete(task.id)}
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
                         task.completed
                           ? 'border-heat-3 bg-heat-3 text-white'
                           : 'border-faint hover:border-accent'
@@ -299,44 +323,44 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                       >
                         {task.title}
                       </span>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                        {task.isMyDay && listType !== 'my-day' && (
-                          <span>My Day</span>
-                        )}
-                        {task.dueDate && (
-                          <>
-                            {task.isMyDay && listType !== 'my-day' && (
+
+                      {showDeadlineLine && (
+                        <div
+                          className={`mt-1 flex items-center gap-1.5 font-mono text-xs tabular-nums ${
+                            task.completed
+                              ? 'text-faint'
+                              : deadline.tone === 'overdue'
+                                ? 'text-danger'
+                                : deadline.tone === 'soon'
+                                  ? 'text-amber'
+                                  : deadline.tone === 'none'
+                                    ? 'text-faint'
+                                    : 'text-muted'
+                          }`}
+                        >
+                          <CalendarClock className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{deadline.text}</span>
+                        </div>
+                      )}
+
+                      {(listType === 'assigned' && scope === 'important') ||
+                      task.tags.length > 0 ? (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                          {listType === 'assigned' && scope === 'important' && (
+                            <span className="text-amber">From Important</span>
+                          )}
+                          {listType === 'assigned' &&
+                            scope === 'important' &&
+                            task.tags.length > 0 && (
                               <span aria-hidden="true">·</span>
                             )}
-                            <span
-                              className={`font-mono tabular-nums ${
-                                isOverdue ? 'text-danger' : ''
-                              }`}
-                            >
-                              {task.dueDate === today
-                                ? 'Today'
-                                : formatHumanDate(task.dueDate, false)}
-                            </span>
-                          </>
-                        )}
-                        {task.assignedToMe && listType !== 'assigned' && (
-                          <>
-                            {(task.dueDate ||
-                              (task.isMyDay && listType !== 'my-day')) && (
-                              <span aria-hidden="true">·</span>
-                            )}
-                            <span>Assigned to me</span>
-                          </>
-                        )}
-                        {task.tags.length > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
+                          {task.tags.length > 0 && (
                             <span className="font-mono text-faint">
                               {task.tags.join(', ')}
                             </span>
-                          </>
-                        )}
-                      </div>
+                          )}
+                        </div>
+                      ) : null}
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
@@ -351,27 +375,15 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                           <Play className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateTask(task.id, {important: !task.important})
-                        }
-                        className={`rounded p-1.5 transition-colors hover:bg-canvas ${
-                          task.important
-                            ? 'text-amber'
-                            : 'text-faint hover:text-ink'
-                        }`}
-                        aria-label={
-                          task.important
-                            ? 'Remove from important'
-                            : 'Mark as important'
-                        }
-                      >
-                        <Star
-                          className="h-4 w-4"
-                          fill={task.important ? 'currentColor' : 'none'}
-                        />
-                      </button>
+                      {scope === 'important' && (
+                        <span
+                          className="p-1.5 text-amber"
+                          title="Important"
+                          aria-label="Important"
+                        >
+                          <Star className="h-4 w-4" fill="currentColor" />
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -379,19 +391,27 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
             </div>
           )}
 
-          {/* Selected Task Editor (inline clean card below list) */}
+          {/* Selected Task Editor */}
           {selectedTask && (
             <div className="rounded-lg border border-line bg-surface p-5">
               <div className="flex items-start justify-between gap-4 border-b border-line pb-3">
-                <input
-                  type="text"
-                  value={selectedTask.title}
-                  onChange={(e) =>
-                    updateTask(selectedTask.id, {title: e.target.value})
-                  }
-                  className="w-full bg-transparent text-base font-semibold text-ink focus:outline-none"
-                  aria-label="Edit task title"
-                />
+                <div className="min-w-0 flex-1">
+                  <input
+                    type="text"
+                    value={selectedTask.title}
+                    onChange={(e) =>
+                      updateTask(selectedTask.id, {title: e.target.value})
+                    }
+                    className="w-full bg-transparent text-base font-semibold text-ink focus:outline-none"
+                    aria-label="Edit task title"
+                  />
+                  <p className="mt-0.5 font-mono text-[11px] text-faint">
+                    Section: {getListLabel(getTaskListScope(selectedTask))}
+                    {getTaskListScope(selectedTask) === 'important'
+                      ? ' (also shown in Assigned to me)'
+                      : ' (isolated to this section)'}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTaskId(null)}
@@ -404,61 +424,44 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTask(selectedTask.id, {
-                          isMyDay: !selectedTask.isMyDay,
-                        })
-                      }
-                      className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                        selectedTask.isMyDay
-                          ? 'border-accent bg-accent/10 text-accent'
-                          : 'border-line bg-canvas text-muted hover:text-ink'
-                      }`}
-                    >
-                      <Sun className="h-3.5 w-3.5" />
-                      <span>My Day</span>
-                    </button>
+                  {(getTaskListScope(selectedTask) === 'important' ||
+                    getTaskListScope(selectedTask) === 'planned') && (
+                    <>
+                      <div>
+                        <label className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          <span>Deadline Date</span>
+                        </label>
+                        <input
+                          type="date"
+                          value={selectedTask.dueDate || ''}
+                          onChange={(e) =>
+                            updateTask(selectedTask.id, {
+                              dueDate: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                        />
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTask(selectedTask.id, {
-                          assignedToMe: !selectedTask.assignedToMe,
-                          assigneeLabel: !selectedTask.assignedToMe
-                            ? 'Me'
-                            : undefined,
-                        })
-                      }
-                      className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                        selectedTask.assignedToMe
-                          ? 'border-accent bg-accent/10 text-accent'
-                          : 'border-line bg-canvas text-muted hover:text-ink'
-                      }`}
-                    >
-                      <UserCheck className="h-3.5 w-3.5" />
-                      <span>Assigned to me</span>
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs text-muted">
-                      <CalendarDays className="h-3.5 w-3.5" />
-                      <span>Due Date</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={selectedTask.dueDate || ''}
-                      onChange={(e) =>
-                        updateTask(selectedTask.id, {
-                          dueDate: e.target.value || undefined,
-                        })
-                      }
-                      className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
-                    />
-                  </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-muted">
+                          Deadline Line / Note
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedTask.deadlineNote || ''}
+                          onChange={(e) =>
+                            updateTask(selectedTask.id, {
+                              deadlineNote: e.target.value,
+                            })
+                          }
+                          placeholder="e.g., Finish before Friday 5 PM"
+                          className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div>
                     <label className="mb-1 block text-xs text-muted">Tags</label>

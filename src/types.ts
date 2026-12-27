@@ -76,6 +76,8 @@ export interface UserPreferences {
   lastSavedAt?: string;
   lastIcsSyncAt?: string;
   hasSampleData?: boolean;
+  clearPasswordHash?: string;
+  clearPasswordSalt?: string;
 }
 
 export interface DiaryData {

@@ -8,9 +8,10 @@ import {
   FolderOpen,
   FolderSync,
   GitMerge,
+  Lock,
   Share2,
+  ShieldCheck,
   Smartphone,
-  Sparkles,
   Trash2,
   Unlink,
   Upload,
@@ -20,9 +21,14 @@ import type {DiaryData} from '../types';
 import {getTodayKey} from '../utils/dateUtils';
 import {getActiveDatesForExport} from '../utils/markdown';
 import {
+  createPasswordRecord,
+  verifyPasswordRecord,
+} from '../utils/password';
+import {
   decodeCompactSyncCode,
   encodeCompactSyncCode,
 } from '../utils/syncMerge';
+import {ClearDataModal} from './ClearDataModal';
 import {ConfirmModal} from './ConfirmModal';
 
 export const ExportBackupView: React.FC = () => {
@@ -45,7 +51,6 @@ export const ExportBackupView: React.FC = () => {
     exportIcsFile,
     importIcsText,
     updatePreferences,
-    loadSampleData,
     clearAllData,
     pushToast,
   } = useDiary();
@@ -61,6 +66,97 @@ export const ExportBackupView: React.FC = () => {
   const [syncCodeOut, setSyncCodeOut] = useState('');
   const [syncCodeIn, setSyncCodeIn] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+
+  // Reset Protection Password State
+  const hasResetPassword = Boolean(
+    data.preferences.clearPasswordHash && data.preferences.clearPasswordSalt,
+  );
+  const [showPwForm, setShowPwForm] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+
+  const resetPwInputs = () => {
+    setPwCurrent('');
+    setPwNew('');
+    setPwConfirm('');
+    setPwError('');
+  };
+
+  const handleSaveResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError('');
+
+    if (pwNew.length < 4) {
+      setPwError('Password must be at least 4 characters.');
+      return;
+    }
+    if (pwNew !== pwConfirm) {
+      setPwError('New password and confirmation do not match.');
+      return;
+    }
+
+    setPwBusy(true);
+    try {
+      if (hasResetPassword) {
+        const ok = await verifyPasswordRecord(
+          pwCurrent,
+          data.preferences.clearPasswordSalt,
+          data.preferences.clearPasswordHash,
+        );
+        if (!ok) {
+          setPwError('Current password is incorrect.');
+          return;
+        }
+      }
+      const {hash, salt} = await createPasswordRecord(pwNew);
+      updatePreferences({
+        clearPasswordHash: hash,
+        clearPasswordSalt: salt,
+      });
+      resetPwInputs();
+      setShowPwForm(false);
+      pushToast(
+        hasResetPassword
+          ? 'Updated reset protection password'
+          : 'Reset protection password enabled',
+        'success',
+      );
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const handleRemoveResetPassword = async () => {
+    setPwError('');
+    if (!pwCurrent.trim()) {
+      setPwError('Enter your current password to remove it.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const ok = await verifyPasswordRecord(
+        pwCurrent,
+        data.preferences.clearPasswordSalt,
+        data.preferences.clearPasswordHash,
+      );
+      if (!ok) {
+        setPwError('Current password is incorrect.');
+        return;
+      }
+      updatePreferences({
+        clearPasswordHash: undefined,
+        clearPasswordSalt: undefined,
+      });
+      resetPwInputs();
+      setShowPwForm(false);
+      pushToast('Removed reset protection password', 'default');
+    } finally {
+      setPwBusy(false);
+    }
+  };
 
   const handleGenerateAndCopySyncCode = async () => {
     try {
@@ -547,37 +643,156 @@ export const ExportBackupView: React.FC = () => {
         </div>
       </section>
 
-      {/* Preview Data & Reset */}
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface p-5">
-        <div>
-          <h2 className="text-sm font-semibold text-ink">
-            Sample Preview & Local Reset
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            {data.preferences.hasSampleData
-              ? 'You are currently viewing sample year preview data.'
-              : 'Load a sample year to preview heatmaps and charts, or wipe local records.'}
-          </p>
+      {/* Data Safety, Password Lock & Protected Reset */}
+      <section className="rounded-lg border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              {hasResetPassword ? (
+                <ShieldCheck className="h-4 w-4 text-heat-3" />
+              ) : (
+                <Lock className="h-4 w-4 text-muted" />
+              )}
+              <h2 className="text-sm font-semibold text-ink">
+                Data Safety & Local Reset
+              </h2>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              {hasResetPassword
+                ? 'Protected with a local password. Clearing all data requires 4 steps including a backup prompt, confirmation phrase, and your password.'
+                : 'Set a local password to lock the Clear All Data action so your diary can never be wiped accidentally.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                resetPwInputs();
+                setShowPwForm((v) => !v);
+              }}
+              className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover whitespace-nowrap"
+            >
+              <Lock className="h-3.5 w-3.5 text-muted" />
+              <span>
+                {hasResetPassword ? 'Update Password' : 'Set Reset Password'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-3 py-2 text-xs font-medium text-danger hover:bg-surface-hover whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Clear All Data</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={loadSampleData}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover whitespace-nowrap"
+        {showPwForm && (
+          <form
+            onSubmit={handleSaveResetPassword}
+            className="mt-4 space-y-3 border-t border-line pt-4"
           >
-            <Sparkles className="h-3.5 w-3.5 text-heat-3" />
-            <span>Load Sample Year</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmClearOpen(true)}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-3 py-2 text-xs font-medium text-danger hover:bg-surface-hover whitespace-nowrap"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Clear All Data</span>
-          </button>
-        </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {hasResetPassword && (
+                <div>
+                  <label
+                    htmlFor="pw-current"
+                    className="mb-1 block text-xs text-muted"
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="pw-current"
+                    type="password"
+                    value={pwCurrent}
+                    onChange={(e) => setPwCurrent(e.target.value)}
+                    placeholder="Current password"
+                    autoComplete="off"
+                    className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  />
+                </div>
+              )}
+              <div>
+                <label
+                  htmlFor="pw-new"
+                  className="mb-1 block text-xs text-muted"
+                >
+                  {hasResetPassword ? 'New Password' : 'Password (min 4 chars)'}
+                </label>
+                <input
+                  id="pw-new"
+                  type="password"
+                  value={pwNew}
+                  onChange={(e) => setPwNew(e.target.value)}
+                  placeholder="Enter password"
+                  autoComplete="off"
+                  className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="pw-confirm"
+                  className="mb-1 block text-xs text-muted"
+                >
+                  Confirm Password
+                </label>
+                <input
+                  id="pw-confirm"
+                  type="password"
+                  value={pwConfirm}
+                  onChange={(e) => setPwConfirm(e.target.value)}
+                  placeholder="Confirm password"
+                  autoComplete="off"
+                  className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {pwError && <p className="text-xs text-danger">{pwError}</p>}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {hasResetPassword ? (
+                <button
+                  type="button"
+                  disabled={pwBusy}
+                  onClick={handleRemoveResetPassword}
+                  className="text-xs text-danger hover:underline disabled:opacity-50"
+                >
+                  Remove Password Lock
+                </button>
+              ) : (
+                <span className="text-[11px] text-faint">
+                  Stored locally as a salted SHA-256 hash (never plain text).
+                </span>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetPwInputs();
+                    setShowPwForm(false);
+                  }}
+                  className="rounded-md border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwBusy}
+                  className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                >
+                  {pwBusy
+                    ? 'Saving...'
+                    : hasResetPassword
+                      ? 'Save New Password'
+                      : 'Enable Password'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
       </section>
 
       <ConfirmModal
@@ -593,14 +808,20 @@ export const ExportBackupView: React.FC = () => {
         }}
       />
 
-      <ConfirmModal
+      <ClearDataModal
         open={confirmClearOpen}
-        title="Clear all local diary data?"
-        description="This permanently deletes all tasks, daily logs, focus sessions, and calendar events stored in this browser. Files already exported to your local folder will remain untouched until you sync again."
-        confirmLabel="Clear Everything"
-        destructive
+        counts={{
+          tasks: data.tasks.length,
+          sessions: data.focusSessions.filter((s) => s.completed).length,
+          dailyLogs: Object.keys(data.dailyLogs).length,
+          events: data.calendarEvents.length,
+        }}
+        hasPassword={hasResetPassword}
+        passwordHash={data.preferences.clearPasswordHash}
+        passwordSalt={data.preferences.clearPasswordSalt}
+        onExportBackupFirst={exportJsonBackup}
         onCancel={() => setConfirmClearOpen(false)}
-        onConfirm={() => {
+        onConfirmClear={() => {
           clearAllData();
           setConfirmClearOpen(false);
         }}

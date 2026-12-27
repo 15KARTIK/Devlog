@@ -960,6 +960,12 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
             ...(parsed.preferences || {}),
             theme: dataRef.current.preferences.theme,
             folderName: folderHandle?.name || parsed.preferences?.folderName,
+            clearPasswordHash:
+              dataRef.current.preferences.clearPasswordHash ||
+              parsed.preferences?.clearPasswordHash,
+            clearPasswordSalt:
+              dataRef.current.preferences.clearPasswordSalt ||
+              parsed.preferences?.clearPasswordSalt,
           },
         };
         setData(next);
@@ -1007,6 +1013,14 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     const fresh = createEmptyDiaryData();
     fresh.preferences.theme = dataRef.current.preferences.theme;
     fresh.preferences.folderName = folderHandle?.name;
+    fresh.preferences.defaultDailyFocusGoalMinutes =
+      dataRef.current.preferences.defaultDailyFocusGoalMinutes;
+    fresh.preferences.defaultFocusDuration =
+      dataRef.current.preferences.defaultFocusDuration;
+    fresh.preferences.clearPasswordHash =
+      dataRef.current.preferences.clearPasswordHash;
+    fresh.preferences.clearPasswordSalt =
+      dataRef.current.preferences.clearPasswordSalt;
     setData(fresh);
     pushToast('Cleared all local diary entries', 'default');
   }, [folderHandle, pushToast]);

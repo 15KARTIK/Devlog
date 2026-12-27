@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {CalendarDays, Clock, Flame, Sparkles, Target, Trophy} from 'lucide-react';
+import {CalendarDays, Clock, Flame, Target, Trophy} from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
@@ -29,8 +29,6 @@ export const AnalyticsView: React.FC = () => {
     getSummaryForDate,
     selectedDate,
     setSelectedDate,
-    loadSampleData,
-    clearAllData,
   } = useDiary();
 
   const [dayModalOpen, setDayModalOpen] = useState(false);
@@ -139,40 +137,17 @@ export const AnalyticsView: React.FC = () => {
 
   const scoreArea = `${padL},${padT + innerH} ${scorePoints} ${padL + innerW},${padT + innerH}`;
 
-  const isEmptyHistory = streaks.totalSessions === 0;
-
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 lg:px-8">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Analytics & Streaks
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Daily focus consistency, GitHub-style activity grid, and
-            focus-based productivity scores over time.
-          </p>
-        </div>
-
-        {isEmptyHistory ? (
-          <button
-            type="button"
-            onClick={loadSampleData}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover whitespace-nowrap"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-heat-3" />
-            <span>Load Sample Year Preview</span>
-          </button>
-        ) : data.preferences.hasSampleData ? (
-          <button
-            type="button"
-            onClick={clearAllData}
-            className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-danger whitespace-nowrap"
-          >
-            Clear Sample Preview
-          </button>
-        ) : null}
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
+          Analytics & Streaks
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Daily focus consistency, GitHub-style activity grid, and focus-based
+          productivity scores over time.
+        </p>
       </div>
 
       {/* Stat Summary Row (single elevation hairline strip) */}

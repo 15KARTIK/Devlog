@@ -1,0 +1,151 @@
+import type {DiaryData} from '../types';
+import {
+  computeProductivityScore,
+  formatLongDate,
+  formatMinutes,
+  toDateKey,
+} from './dateUtils';
+
+export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
+  const log = data.dailyLogs[dateKey];
+  const sessions = data.focusSessions.filter(
+    (s) => s.date === dateKey && s.completed,
+  );
+  const focusMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const goalMinutes =
+    log?.focusGoalMinutes || data.preferences.defaultDailyFocusGoalMinutes || 120;
+  const score = computeProductivityScore(focusMinutes, goalMinutes);
+  const events = data.calendarEvents.filter((e) => e.date === dateKey);
+  const completedTasks = data.tasks.filter(
+    (t) =>
+      t.completed &&
+      t.completedAt &&
+      toDateKey(new Date(t.completedAt)) === dateKey,
+  );
+  const dueTasks = data.tasks.filter((t) => !t.completed && t.dueDate === dateKey);
+
+  const lines: string[] = [
+    `# ${formatLongDate(dateKey)}`,
+    '',
+    `- **Productivity Score:** ${score}/100`,
+    `- **Focus Time:** ${formatMinutes(focusMinutes)} / ${formatMinutes(goalMinutes)} goal (${sessions.length} session${sessions.length === 1 ? '' : 's'})`,
+    '',
+  ];
+
+  if (log && log.didToday.length > 0) {
+    lines.push('## What I Did Today', '');
+    log.didToday.forEach((item) => {
+      lines.push(`- \`${item.createdAt}\` ${item.text}`);
+    });
+    lines.push('');
+  }
+
+  if (sessions.length > 0) {
+    lines.push('## Focus Sessions', '');
+    sessions.forEach((s) => {
+      const taskPart = s.taskTitle ? ` — ${s.taskTitle}` : '';
+      const notePart = s.note ? ` (${s.note})` : '';
+      lines.push(
+        `- \`${s.startTime}–${s.endTime}\` **${s.durationMinutes}m**${taskPart}${notePart}`,
+      );
+    });
+    lines.push('');
+  }
+
+  if (completedTasks.length > 0) {
+    lines.push('## Completed Tasks', '');
+    completedTasks.forEach((t) => {
+      lines.push(`- [x] ${t.title}${t.important ? ' *(important)*' : ''}`);
+    });
+    lines.push('');
+  }
+
+  if (dueTasks.length > 0) {
+    lines.push('## Planned / Open Tasks', '');
+    dueTasks.forEach((t) => {
+      lines.push(`- [ ] ${t.title}${t.important ? ' *(important)*' : ''}`);
+    });
+    lines.push('');
+  }
+
+  if (events.length > 0) {
+    lines.push('## Calendar Events', '');
+    events.forEach((e) => {
+      const when = e.allDay
+        ? 'All day'
+        : `${e.startTime || ''}${e.endTime ? `–${e.endTime}` : ''}`;
+      lines.push(`- **${when}** ${e.title}${e.description ? ` — ${e.description}` : ''}`);
+    });
+    lines.push('');
+  }
+
+  if (log && log.notes.trim().length > 0) {
+    lines.push('## Notes', '', log.notes.trim(), '');
+  }
+
+  lines.push('---', `_Exported from DevLog (local offline diary)_`, '');
+  return lines.join('\n');
+}
+
+export function generateFullDiaryMarkdown(data: DiaryData): string {
+  const allDates = new Set<string>();
+  Object.keys(data.dailyLogs).forEach((d) => allDates.add(d));
+  data.focusSessions.forEach((s) => allDates.add(s.date));
+  data.calendarEvents.forEach((e) => allDates.add(e.date));
+  data.tasks.forEach((t) => {
+    if (t.completed && t.completedAt) {
+      allDates.add(toDateKey(new Date(t.completedAt)));
+    }
+  });
+
+  const sortedDates = Array.from(allDates).sort().reverse();
+  const header: string[] = [
+    '# DevLog — Complete Local Diary Export',
+    '',
+    `Exported on ${new Date().toLocaleDateString()} · ${sortedDates.length} logged day${sortedDates.length === 1 ? '' : 's'} · ${data.tasks.length} task${data.tasks.length === 1 ? '' : 's'} · ${data.focusSessions.filter((s) => s.completed).length} focus session${data.focusSessions.filter((s) => s.completed).length === 1 ? '' : 's'}`,
+    '',
+    '---',
+    '',
+  ];
+
+  if (sortedDates.length === 0) {
+    header.push('No daily logs recorded yet.', '');
+    return header.join('\n');
+  }
+
+  const sections = sortedDates.map((dateKey) =>
+    generateDayMarkdown(dateKey, data),
+  );
+  return header.join('\n') + sections.join('\n');
+}
+
+export function generateFolderReadme(): string {
+  return [
+    '# My DevLog Local Diary',
+    '',
+    'This folder is managed offline by **DevLog**.',
+    '',
+    '## Structure',
+    '',
+    '- `diary-data.json` — Complete structured state for fast reloading.',
+    '- `daily-logs/YYYY-MM-DD.md` — Clean Markdown diary logs for each active day.',
+    '- `calendar.ics` — Offline calendar events and focus sessions export.',
+    '- `README.md` — This overview file.',
+    '',
+    'You can version-control this folder with Git or back it up anywhere you like.',
+    '',
+  ].join('\n');
+}
+
+export function getActiveDatesForExport(data: DiaryData): string[] {
+  const dates = new Set<string>();
+  Object.entries(data.dailyLogs).forEach(([dateKey, log]) => {
+    if (log.didToday.length > 0 || log.notes.trim().length > 0) {
+      dates.add(dateKey);
+    }
+  });
+  data.focusSessions.forEach((s) => {
+    if (s.completed) dates.add(s.date);
+  });
+  return Array.from(dates).sort();
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DevLog",
+  "description": "Strictly offline personal diary, task list, focus clock, and GitHub-style productivity tracker stored locally on your computer with Markdown and .ics calendar support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

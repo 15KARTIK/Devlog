@@ -1,0 +1,487 @@
+import React, {useEffect, useState} from 'react';
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {useDiary} from '../context/DiaryContext';
+import {
+  addDays,
+  formatLongDate,
+  formatMinutes,
+  getTodayKey,
+  toDateKey,
+} from '../utils/dateUtils';
+
+interface DayDetailViewProps {
+  dateKey: string;
+  onChangeDate: (nextDateKey: string) => void;
+  onClose: () => void;
+}
+
+export const DayDetailView: React.FC<DayDetailViewProps> = ({
+  dateKey,
+  onChangeDate,
+  onClose,
+}) => {
+  const {
+    data,
+    getSummaryForDate,
+    addDidTodayItem,
+    deleteDidTodayItem,
+    updateDayNotes,
+    updateDayFocusGoal,
+    deleteFocusSession,
+    toggleTaskComplete,
+    deleteCalendarEvent,
+    exportDayMarkdown,
+  } = useDiary();
+
+  const [didInput, setDidInput] = useState('');
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState('');
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [onClose]);
+
+  const summary = getSummaryForDate(dateKey);
+  const log = data.dailyLogs[dateKey];
+  const sessions = data.focusSessions.filter(
+    (s) => s.date === dateKey && s.completed,
+  );
+  const events = data.calendarEvents.filter((e) => e.date === dateKey);
+  const completedTasks = data.tasks.filter(
+    (t) =>
+      t.completed &&
+      t.completedAt &&
+      toDateKey(new Date(t.completedAt)) === dateKey,
+  );
+  const dueTasks = data.tasks.filter(
+    (t) => !t.completed && t.dueDate === dateKey,
+  );
+  const isToday = dateKey === getTodayKey();
+
+  const handleAddDid = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!didInput.trim()) return;
+    addDidTodayItem(dateKey, didInput);
+    setDidInput('');
+  };
+
+  const handleSaveGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Number(goalDraft);
+    if (Number.isFinite(num) && num >= 10) {
+      updateDayFocusGoal(dateKey, num);
+    }
+    setEditingGoal(false);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="day-detail-title"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-line bg-canvas text-ink shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Modal Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onChangeDate(addDays(dateKey, -1))}
+              className="rounded-md border border-line bg-canvas p-1.5 text-muted hover:text-ink"
+              aria-label="Previous day"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeDate(addDays(dateKey, 1))}
+              className="rounded-md border border-line bg-canvas p-1.5 text-muted hover:text-ink"
+              aria-label="Next day"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <div className="ml-1 min-w-0">
+              <h2
+                id="day-detail-title"
+                className="truncate text-base font-semibold text-ink"
+              >
+                {formatLongDate(dateKey)}
+              </h2>
+              <p className="font-mono text-xs tabular-nums text-muted">
+                {isToday ? 'Today · ' : ''}
+                {dateKey}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportDayMarkdown(dateKey)}
+              className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover whitespace-nowrap"
+            >
+              <FileDown className="h-3.5 w-3.5 text-muted" />
+              <span>Export .md</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-line bg-canvas p-1.5 text-muted hover:text-ink"
+              aria-label="Close day view"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Complete Day Content */}
+        <div className="flex-1 overflow-y-auto p-5">
+          {/* Focus-based Productivity Score Strip */}
+          <div className="mb-6 rounded-lg border border-line bg-surface p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-mono text-3xl font-semibold tabular-nums text-ink">
+                  {summary.productivityScore}
+                </span>
+                <span className="font-mono text-xs text-faint">
+                  / 100 productivity score
+                </span>
+              </div>
+
+              {!editingGoal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoalDraft(String(summary.focusGoalMinutes));
+                    setEditingGoal(true);
+                  }}
+                  className="font-mono text-xs tabular-nums text-muted underline-offset-4 hover:text-ink hover:underline"
+                >
+                  {formatMinutes(summary.focusMinutes)} /{' '}
+                  {formatMinutes(summary.focusGoalMinutes)} focus goal
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleSaveGoal}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="number"
+                    min={10}
+                    max={720}
+                    value={goalDraft}
+                    onChange={(e) => setGoalDraft(e.target.value)}
+                    className="w-16 rounded border border-line bg-canvas px-2 py-0.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                    autoFocus
+                  />
+                  <span className="text-xs text-faint">min</span>
+                  <button
+                    type="submit"
+                    className="rounded bg-accent p-1 text-white hover:bg-accent-hover"
+                    aria-label="Save goal"
+                  >
+                    <Check className="h-3 w-3" />
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-subtle">
+              <div
+                className="h-full rounded-full bg-heat-3 transition-[width] duration-200"
+                style={{width: `${summary.productivityScore}%`}}
+              />
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-muted">
+              <span>
+                {summary.sessionCount} focus session
+                {summary.sessionCount === 1 ? '' : 's'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {summary.didTodayCount} accomplishment
+                {summary.didTodayCount === 1 ? '' : 's'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {completedTasks.length} completed task
+                {completedTasks.length === 1 ? '' : 's'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {events.length} calendar event
+                {events.length === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {/* Left Column: What I Did + Daily Notes */}
+            <div className="space-y-5">
+              <section className="rounded-lg border border-line bg-surface p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">
+                    What I did {isToday ? 'today' : 'this day'}
+                  </h3>
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {log?.didToday.length || 0}
+                  </span>
+                </div>
+
+                <form onSubmit={handleAddDid} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={didInput}
+                    onChange={(e) => setDidInput(e.target.value)}
+                    placeholder="Add something you accomplished..."
+                    className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!didInput.trim()}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover disabled:opacity-40"
+                    aria-label="Add accomplishment"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </form>
+
+                {log && log.didToday.length > 0 ? (
+                  <ul className="mt-3 divide-y divide-line">
+                    {log.didToday.map((item) => (
+                      <li
+                        key={item.id}
+                        className="group flex items-start justify-between gap-2 py-2 text-sm"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="mr-2 font-mono text-xs tabular-nums text-faint">
+                            {item.createdAt}
+                          </span>
+                          <span className="text-ink">{item.text}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteDidTodayItem(dateKey, item.id)}
+                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                          aria-label="Remove entry"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-xs text-faint">
+                    Nothing recorded in “What I did” for this day yet.
+                  </p>
+                )}
+              </section>
+
+              <section className="rounded-lg border border-line bg-surface p-4">
+                <label
+                  htmlFor={`day-modal-notes-${dateKey}`}
+                  className="mb-2 block text-sm font-semibold text-ink"
+                >
+                  Daily Notes
+                </label>
+                <textarea
+                  id={`day-modal-notes-${dateKey}`}
+                  rows={6}
+                  value={log?.notes || ''}
+                  onChange={(e) => updateDayNotes(dateKey, e.target.value)}
+                  placeholder="Write reflections, blockers, ideas, or Markdown notes for this day..."
+                  className="w-full resize-y rounded-md border border-line bg-canvas p-3 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+              </section>
+            </div>
+
+            {/* Right Column: Focus Sessions, Tasks, Calendar Events */}
+            <div className="space-y-5">
+              {/* Focus Sessions */}
+              <section className="rounded-lg border border-line bg-surface p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">
+                    Focus Sessions
+                  </h3>
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {sessions.length}
+                  </span>
+                </div>
+                {sessions.length === 0 ? (
+                  <p className="text-xs text-faint">
+                    No focus sessions logged on this day.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {sessions.map((s) => (
+                      <li
+                        key={s.id}
+                        className="group flex items-start justify-between gap-2 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold tabular-nums text-heat-3">
+                              {s.durationMinutes}m
+                            </span>
+                            <span className="font-mono tabular-nums text-faint">
+                              {s.startTime}–{s.endTime}
+                            </span>
+                          </div>
+                          {s.taskTitle && (
+                            <p className="mt-0.5 font-medium text-ink">
+                              {s.taskTitle}
+                            </p>
+                          )}
+                          {s.note && (
+                            <p className="mt-0.5 text-muted">{s.note}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteFocusSession(s.id)}
+                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                          aria-label="Delete session"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Completed & Planned Tasks */}
+              <section className="rounded-lg border border-line bg-surface p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">
+                    Tasks for This Day
+                  </h3>
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {completedTasks.length + dueTasks.length}
+                  </span>
+                </div>
+                {completedTasks.length === 0 && dueTasks.length === 0 ? (
+                  <p className="text-xs text-faint">
+                    No tasks completed or due on this day.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {completedTasks.map((t) => (
+                      <li
+                        key={t.id}
+                        className="flex items-center gap-2.5 py-2 text-sm"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleTaskComplete(t.id)}
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-heat-3 bg-heat-3 text-white"
+                          aria-label={`Mark "${t.title}" incomplete`}
+                        >
+                          <Check className="h-2.5 w-2.5" />
+                        </button>
+                        <span className="min-w-0 flex-1 truncate text-faint line-through">
+                          {t.title}
+                        </span>
+                      </li>
+                    ))}
+                    {dueTasks.map((t) => (
+                      <li
+                        key={t.id}
+                        className="flex items-center gap-2.5 py-2 text-sm"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleTaskComplete(t.id)}
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-faint hover:border-accent"
+                          aria-label={`Complete "${t.title}"`}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-ink">
+                          {t.title}
+                        </span>
+                        <span className="font-mono text-[11px] text-faint">
+                          due
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Calendar Events */}
+              <section className="rounded-lg border border-line bg-surface p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                    <CalendarDays className="h-4 w-4 text-muted" />
+                    <span>Calendar Events</span>
+                  </h3>
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {events.length}
+                  </span>
+                </div>
+                {events.length === 0 ? (
+                  <p className="text-xs text-faint">
+                    No calendar events on this day.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {events.map((ev) => (
+                      <li
+                        key={ev.id}
+                        className="group flex items-start justify-between gap-2 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-ink">{ev.title}</p>
+                          <p className="font-mono text-faint">
+                            {ev.allDay
+                              ? 'All day'
+                              : `${ev.startTime || ''}${ev.endTime ? `–${ev.endTime}` : ''}`}{' '}
+                            ·{' '}
+                            {ev.source === 'ics-import'
+                              ? '.ics import'
+                              : 'manual'}
+                          </p>
+                          {ev.description && (
+                            <p className="mt-0.5 text-muted">
+                              {ev.description}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteCalendarEvent(ev.id)}
+                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                          aria-label={`Delete event ${ev.title}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

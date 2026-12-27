@@ -65,6 +65,8 @@ interface DiaryContextValue {
   setSearchOpen: (open: boolean) => void;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
+  desktopSidebarOpen: boolean;
+  setDesktopSidebarOpen: (open: boolean) => void;
 
   // Derived analytics
   summaryMap: Map<string, DaySummary>;
@@ -153,6 +155,24 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayKey());
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpenState] = useState<boolean>(
+    () => {
+      try {
+        const stored = localStorage.getItem('devlog_sidebar_open');
+        return stored === null ? true : stored === 'true';
+      } catch {
+        return true;
+      }
+    },
+  );
+  const setDesktopSidebarOpen = useCallback((open: boolean) => {
+    setDesktopSidebarOpenState(open);
+    try {
+      localStorage.setItem('devlog_sidebar_open', String(open));
+    } catch {
+      // ignore
+    }
+  }, []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Local folder state
@@ -1035,6 +1055,8 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     setSearchOpen,
     sidebarOpen,
     setSidebarOpen,
+    desktopSidebarOpen,
+    setDesktopSidebarOpen,
     summaryMap,
     streaks,
     getSummaryForDate,

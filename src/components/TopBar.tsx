@@ -1,9 +1,9 @@
 import React, {useState} from 'react';
 import {
   Download,
-  FileDown,
   Menu,
   Moon,
+  PanelLeftOpen,
   Sun,
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
@@ -29,8 +29,9 @@ export const TopBar: React.FC = () => {
     selectedDate,
     data,
     toggleTheme,
-    exportDayMarkdown,
     setSidebarOpen,
+    desktopSidebarOpen,
+    setDesktopSidebarOpen,
   } = useDiary();
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
@@ -49,6 +50,18 @@ export const TopBar: React.FC = () => {
           >
             <Menu className="h-4 w-4" />
           </button>
+
+          {!desktopSidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarOpen(true)}
+              className="hidden rounded-md p-2 text-muted hover:bg-surface hover:text-ink lg:flex"
+              aria-label="Show sidebar"
+              title="Show sidebar"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
 
           <div className="flex min-w-0 items-center gap-2 text-sm">
             <span className="truncate font-semibold text-ink whitespace-nowrap">
@@ -85,16 +98,6 @@ export const TopBar: React.FC = () => {
               <span>Install</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => exportDayMarkdown(selectedDate)}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover whitespace-nowrap shrink-0"
-            title={`Export ${selectedDate}.md`}
-          >
-            <FileDown className="h-3.5 w-3.5 text-muted" />
-            <span>Export .md</span>
-          </button>
 
           <button
             type="button"

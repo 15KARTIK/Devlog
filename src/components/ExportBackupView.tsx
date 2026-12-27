@@ -1,8 +1,12 @@
 import React, {useRef, useState} from 'react';
 import {
   Calendar,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileDown,
   FolderClosed,
   FolderOpen,
@@ -66,6 +70,7 @@ export const ExportBackupView: React.FC = () => {
   const [syncCodeOut, setSyncCodeOut] = useState('');
   const [syncCodeIn, setSyncCodeIn] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+  const [showMoreExports, setShowMoreExports] = useState(false);
 
   // Reset Protection Password State
   const hasResetPassword = Boolean(
@@ -77,6 +82,34 @@ export const ExportBackupView: React.FC = () => {
   const [pwConfirm, setPwConfirm] = useState('');
   const [pwError, setPwError] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
+
+  // Access lock gate for opening Folder & Export when a password is set
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateShowPw, setGateShowPw] = useState(false);
+  const [gateError, setGateError] = useState('');
+  const [gateBusy, setGateBusy] = useState(false);
+
+  const handleUnlockFolderSection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGateError('');
+    setGateBusy(true);
+    try {
+      const ok = await verifyPasswordRecord(
+        gatePassword,
+        data.preferences.clearPasswordSalt,
+        data.preferences.clearPasswordHash,
+      );
+      if (!ok) {
+        setGateError('Incorrect password. Please try again.');
+        return;
+      }
+      setIsUnlocked(true);
+      setGatePassword('');
+    } finally {
+      setGateBusy(false);
+    }
+  };
 
   const resetPwInputs = () => {
     setPwCurrent('');
@@ -118,6 +151,7 @@ export const ExportBackupView: React.FC = () => {
       });
       resetPwInputs();
       setShowPwForm(false);
+      setIsUnlocked(true);
       pushToast(
         hasResetPassword
           ? 'Updated reset protection password'
@@ -248,16 +282,98 @@ export const ExportBackupView: React.FC = () => {
     e.target.value = '';
   };
 
+  if (hasResetPassword && !isUnlocked) {
+    return (
+      <div className="mx-auto flex min-h-[65dvh] w-full max-w-md items-center justify-center px-4 py-12">
+        <form
+          onSubmit={handleUnlockFolderSection}
+          className="w-full rounded-lg border border-line bg-surface p-6"
+        >
+          <div className="flex items-center gap-2.5">
+            <Lock className="h-5 w-5 text-amber" />
+            <h1 className="text-lg font-semibold text-ink">
+              Folder & Export Locked
+            </h1>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            Enter your password to open folder settings, sync tools, exports,
+            and reset options.
+          </p>
+
+          <div className="mt-4">
+            <label
+              htmlFor="folder-gate-password"
+              className="mb-1.5 block text-xs text-muted"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="folder-gate-password"
+                type={gateShowPw ? 'text' : 'password'}
+                value={gatePassword}
+                onChange={(e) => {
+                  setGatePassword(e.target.value);
+                  setGateError('');
+                }}
+                placeholder="Enter password"
+                autoComplete="off"
+                autoFocus
+                className="w-full rounded-md border border-line bg-canvas px-3 py-2 pr-10 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setGateShowPw((v) => !v)}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-ink"
+                aria-label={gateShowPw ? 'Hide password' : 'Show password'}
+              >
+                {gateShowPw ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            {gateError && (
+              <p className="mt-1.5 text-xs text-danger">{gateError}</p>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={!gatePassword.trim() || gateBusy}
+            className="mt-4 w-full rounded-md bg-accent py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40"
+          >
+            {gateBusy ? 'Checking...' : 'Unlock'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 lg:px-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          Folder & Export
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Keep your diary strictly offline inside a single folder on your
-          laptop, export Markdown for GitHub, or sync calendar events via `.ics`.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            Folder & Export
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Keep your diary strictly offline inside a single folder on your
+            laptop, export Markdown for GitHub, or sync calendar events via `.ics`.
+          </p>
+        </div>
+
+        {hasResetPassword && (
+          <button
+            type="button"
+            onClick={() => setIsUnlocked(false)}
+            className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-ink whitespace-nowrap shrink-0"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>Lock</span>
+          </button>
+        )}
       </div>
 
       {/* Single Local Folder Storage */}
@@ -510,8 +626,26 @@ export const ExportBackupView: React.FC = () => {
         </div>
       </section>
 
-      {/* Markdown & Backup Grid */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      {/* Collapsible Extra Export & Backup Options */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowMoreExports((v) => !v)}
+          className="flex w-full items-center justify-between rounded-lg border border-line bg-surface px-5 py-3.5 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-hover"
+          aria-expanded={showMoreExports}
+        >
+          <span>More export, .ics & backup options</span>
+          {showMoreExports ? (
+            <ChevronDown className="h-4 w-4 text-muted" />
+          ) : (
+            <ChevronRight className="h-4 w-4 text-muted" />
+          )}
+        </button>
+
+        {showMoreExports && (
+          <div className="mt-4 space-y-5">
+            {/* Markdown & Backup Grid */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <section className="flex flex-col justify-between rounded-lg border border-line bg-surface p-5">
           <div>
             <h2 className="text-sm font-semibold text-ink">
@@ -642,6 +776,9 @@ export const ExportBackupView: React.FC = () => {
           </div>
         </div>
       </section>
+          </div>
+        )}
+      </div>
 
       {/* Data Safety, Password Lock & Protected Reset */}
       <section className="rounded-lg border border-line bg-surface p-5">

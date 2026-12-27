@@ -10,6 +10,8 @@ import {
   FolderOpen,
   FolderSync,
   HardDriveDownload,
+  Lock,
+  PanelLeftClose,
   Search,
   Star,
   Sun,
@@ -23,6 +25,7 @@ import {formatClock, getTodayKey} from '../utils/dateUtils';
 
 export const Sidebar: React.FC = () => {
   const {
+    data,
     activeView,
     setActiveView,
     setSelectedDate,
@@ -32,6 +35,8 @@ export const Sidebar: React.FC = () => {
     setSearchOpen,
     sidebarOpen,
     setSidebarOpen,
+    desktopSidebarOpen,
+    setDesktopSidebarOpen,
     folderHandle,
     folderNeedsReconnect,
     storedFolderName,
@@ -39,6 +44,10 @@ export const Sidebar: React.FC = () => {
     connectLocalFolder,
     reconnectStoredFolder,
   } = useDiary();
+
+  const hasPassword = Boolean(
+    data.preferences.clearPasswordHash && data.preferences.clearPasswordSalt,
+  );
 
   const navigate = (view: SidebarView) => {
     setActiveView(view);
@@ -97,6 +106,15 @@ export const Sidebar: React.FC = () => {
         >
           <BookOpen className="h-4 w-4 text-heat-3" />
           <span className="text-base font-semibold tracking-tight">DevLog</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDesktopSidebarOpen(false)}
+          className="hidden rounded p-1 text-muted hover:bg-surface-hover hover:text-ink lg:flex"
+          aria-label="Hide sidebar"
+          title="Hide sidebar"
+        >
+          <PanelLeftClose className="h-4 w-4" />
         </button>
         <button
           type="button"
@@ -194,6 +212,12 @@ export const Sidebar: React.FC = () => {
                     {item.trailing}
                   </span>
                 )}
+                {item.id === 'backup' && hasPassword && !item.trailing && (
+                  <Lock
+                    className="h-3.5 w-3.5 shrink-0 text-faint"
+                    aria-label="Password protected"
+                  />
+                )}
               </button>
             );
           })}
@@ -263,8 +287,10 @@ export const Sidebar: React.FC = () => {
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
-      <div className="hidden h-full lg:block">{content}</div>
+      {/* Desktop collapsible sidebar */}
+      {desktopSidebarOpen && (
+        <div className="hidden h-full lg:block">{content}</div>
+      )}
 
       {/* Mobile drawer sidebar */}
       {sidebarOpen && (

@@ -3,6 +3,8 @@ import {
   CalendarClock,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Play,
   Plus,
   RefreshCw,
@@ -13,11 +15,12 @@ import {
 import {useDiary} from '../context/DiaryContext';
 import type {Task, TaskListView as TaskListViewType} from '../types';
 import {getDailyMotivation} from '../utils/dailyMotivation';
-import {getTodayKey} from '../utils/dateUtils';
+import {addDays, formatHumanDate, getTodayKey} from '../utils/dateUtils';
 import {
   getDeadlineInfo,
   getListLabel,
   getTaskListScope,
+  getTaskMyDayDate,
   taskMatchesList,
 } from '../utils/taskRules';
 import {DailyLogPanel} from './DailyLogPanel';
@@ -71,6 +74,8 @@ const LIST_META: Record<
 export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   const {
     data,
+    selectedDate,
+    setSelectedDate,
     addTask,
     updateTask,
     toggleTaskComplete,
@@ -90,9 +95,19 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   const [thoughtOffset, setThoughtOffset] = useState(0);
 
   const today = getTodayKey();
+  const yesterday = addDays(today, -1);
+  const tomorrow = addDays(today, 1);
   const meta = LIST_META[listType];
   const hasDeadlines = listType === 'important' || listType === 'planned';
   const isMyDay = listType === 'my-day';
+  const isViewingToday = selectedDate === today;
+  const activeDayLabel = isViewingToday
+    ? `Today · ${formatHumanDate(selectedDate, false)}`
+    : selectedDate === yesterday
+      ? `Yesterday · ${formatHumanDate(selectedDate, false)}`
+      : selectedDate === tomorrow
+        ? `Tomorrow · ${formatHumanDate(selectedDate, false)}`
+        : formatHumanDate(selectedDate, true);
 
   const dailyMotivation = useMemo(
     () => getDailyMotivation(data, thoughtOffset),
@@ -100,7 +115,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   );
 
   const filteredTasks = useMemo(() => {
-    let list = data.tasks.filter((t) => taskMatchesList(t, listType));
+    let list = data.tasks.filter((t) => {
+      if (!taskMatchesList(t, listType)) return false;
+      if (isMyDay) {
+        return getTaskMyDayDate(t) === selectedDate;
+      }
+      return true;
+    });
 
     if (statusFilter === 'open') list = list.filter((t) => !t.completed);
     else if (statusFilter === 'completed')
@@ -115,7 +136,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
       if (!a.dueDate && b.dueDate) return 1;
       return b.createdAt.localeCompare(a.createdAt);
     });
-  }, [data.tasks, listType, statusFilter]);
+  }, [data.tasks, listType, isMyDay, selectedDate, statusFilter]);
 
   const selectedTask: Task | null = useMemo(
     () => data.tasks.find((t) => t.id === selectedTaskId) || null,
@@ -131,6 +152,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
       title,
       listScope: listType,
       isMyDay: listType === 'my-day',
+      myDayDate: listType === 'my-day' ? selectedDate : undefined,
       important: listType === 'important',
       assignedToMe: listType === 'assigned' || listType === 'important',
       dueDate: hasDeadlines ? newDueDate || undefined : undefined,
@@ -174,7 +196,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
               <h1 className="text-2xl font-semibold tracking-tight text-ink">
                 {meta.title}
               </h1>
-              <p className="mt-1 text-sm text-muted">{meta.subtitle}</p>
+              <p className="mt-1 text-sm text-muted">
+                {isMyDay
+                  ? isViewingToday
+                    ? 'Tasks saved here belong only to today. Step back to review past days.'
+                    : `Viewing tasks and log saved for ${formatHumanDate(selectedDate, true)}.`
+                  : meta.subtitle}
+              </p>
             </div>
 
             {/* Segmented Filter Control */}
@@ -196,8 +224,72 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
             </div>
           </div>
 
-          {/* Daily Motivation / Yesterday's Reflection Banner (My Day) */}
+          {/* Per-Day Switcher (My Day) */}
           {isMyDay && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(addDays(selectedDate, -1));
+                    setSelectedTaskId(null);
+                  }}
+                  className="flex h-8 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover whitespace-nowrap"
+                  aria-label="Previous day"
+                  title="Go to previous day"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev Day</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(addDays(selectedDate, 1));
+                    setSelectedTaskId(null);
+                  }}
+                  className="flex h-8 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover whitespace-nowrap"
+                  aria-label="Next day"
+                  title="Go to next day"
+                >
+                  <span>Next Day</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-medium tabular-nums text-ink">
+                  {activeDayLabel}
+                </span>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setSelectedDate(e.target.value);
+                      setSelectedTaskId(null);
+                    }
+                  }}
+                  className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs text-muted focus:border-accent focus:outline-none"
+                  aria-label="Jump to date"
+                />
+                {!isViewingToday && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(today);
+                      setSelectedTaskId(null);
+                    }}
+                    className="h-7 rounded-md bg-accent px-2.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover whitespace-nowrap"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Daily Motivation / Yesterday's Reflection Banner (My Day - Today only) */}
+          {isMyDay && isViewingToday && (
             <div className="flex items-start justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3.5">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-heat-3">
@@ -230,7 +322,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={`Add to ${meta.title}...`}
+                placeholder={
+                  isMyDay
+                    ? isViewingToday
+                      ? 'Add to Today...'
+                      : `Add task for ${formatHumanDate(selectedDate, false)}...`
+                    : `Add to ${meta.title}...`
+                }
                 className="min-w-[180px] flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-faint focus:outline-none"
               />
               <button
@@ -266,8 +364,22 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           {/* Task Rows */}
           {filteredTasks.length === 0 ? (
             <div className="rounded-lg border border-line bg-surface px-6 py-12 text-center">
-              <p className="text-sm font-medium text-ink">{meta.emptyTitle}</p>
-              <p className="mt-1 text-xs text-muted">{meta.emptyHint}</p>
+              <p className="text-sm font-medium text-ink">
+                {isMyDay
+                  ? statusFilter === 'completed'
+                    ? `No completed tasks for ${formatHumanDate(selectedDate, false)}`
+                    : statusFilter === 'open'
+                      ? `No open tasks for ${formatHumanDate(selectedDate, false)}`
+                      : `No tasks recorded for ${formatHumanDate(selectedDate, false)}`
+                  : meta.emptyTitle}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {isMyDay
+                  ? isViewingToday
+                    ? meta.emptyHint
+                    : 'Use Prev Day or Next Day to browse other days, or switch the filter to All.'
+                  : meta.emptyHint}
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
@@ -424,6 +536,28 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-3">
+                  {getTaskListScope(selectedTask) === 'my-day' && (
+                    <div>
+                      <label className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        <span>Assigned Day</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={getTaskMyDayDate(selectedTask)}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            updateTask(selectedTask.id, {
+                              myDayDate: e.target.value,
+                            });
+                            setSelectedDate(e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                  )}
+
                   {(getTaskListScope(selectedTask) === 'important' ||
                     getTaskListScope(selectedTask) === 'planned') && (
                     <>
@@ -541,10 +675,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           )}
         </div>
 
-        {/* Today's Log Side Panel on My Day */}
+        {/* Selected Day's Log Side Panel on My Day */}
         {isMyDay && (
           <div className="min-w-0">
-            <DailyLogPanel dateKey={today} compact />
+            <DailyLogPanel dateKey={selectedDate} compact />
           </div>
         )}
       </div>

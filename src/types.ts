@@ -21,6 +21,7 @@ export interface Task {
   completed: boolean;
   important: boolean;
   isMyDay: boolean;
+  myDayDate?: string; // YYYY-MM-DD (used for per-day My Day tasks)
   dueDate?: string; // YYYY-MM-DD
   deadlineNote?: string;
   listScope?: TaskListView;

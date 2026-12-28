@@ -9,7 +9,11 @@ import {
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import {formatHumanDate} from '../utils/dateUtils';
-import {getListLabel, getTaskListScope} from '../utils/taskRules';
+import {
+  getListLabel,
+  getTaskListScope,
+  getTaskMyDayDate,
+} from '../utils/taskRules';
 
 interface SearchResult {
   id: string;
@@ -52,12 +56,14 @@ export const SearchModal: React.FC = () => {
         task.tags.some((t) => t.toLowerCase().includes(q))
       ) {
         const scope = getTaskListScope(task);
+        const myDayDate = scope === 'my-day' ? getTaskMyDayDate(task) : null;
         matches.push({
           id: `task-${task.id}`,
           group: 'Tasks',
           title: task.title,
           subtitle: [
             getListLabel(scope),
+            myDayDate ? formatHumanDate(myDayDate, false) : '',
             task.completed ? 'Completed' : 'Open',
             task.dueDate ? `Deadline ${formatHumanDate(task.dueDate, false)}` : '',
             task.deadlineNote || '',
@@ -66,6 +72,9 @@ export const SearchModal: React.FC = () => {
             .filter(Boolean)
             .join(' · '),
           onSelect: () => {
+            if (myDayDate) {
+              setSelectedDate(myDayDate);
+            }
             setActiveView(scope);
             setSearchOpen(false);
           },

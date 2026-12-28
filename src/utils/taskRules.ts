@@ -1,5 +1,10 @@
 import type {Task, TaskListView} from '../types';
-import {formatHumanDate, getTodayKey, parseDateKey} from './dateUtils';
+import {
+  formatHumanDate,
+  getTodayKey,
+  parseDateKey,
+  toDateKey,
+} from './dateUtils';
 
 /**
  * Resolves the owning section for a task.
@@ -12,6 +17,30 @@ export function getTaskListScope(task: Task): TaskListView {
   if (task.dueDate) return 'planned';
   if (task.assignedToMe) return 'assigned';
   return 'tasks';
+}
+
+/**
+ * Resolves the calendar date (YYYY-MM-DD) a My Day task belongs to.
+ * For older tasks created before `myDayDate` existed, pins them to their
+ * creation date so existing data never shifts or disappears across days.
+ */
+export function getTaskMyDayDate(task: Task): string {
+  if (task.myDayDate && /^\d{4}-\d{2}-\d{2}$/.test(task.myDayDate)) {
+    return task.myDayDate;
+  }
+  if (task.createdAt) {
+    const created = new Date(task.createdAt);
+    if (!Number.isNaN(created.getTime())) {
+      return toDateKey(created);
+    }
+  }
+  if (task.completed && task.completedAt) {
+    const completed = new Date(task.completedAt);
+    if (!Number.isNaN(completed.getTime())) {
+      return toDateKey(completed);
+    }
+  }
+  return getTodayKey();
 }
 
 /**

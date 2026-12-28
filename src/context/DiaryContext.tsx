@@ -48,7 +48,7 @@ import {
 } from '../utils/markdown';
 import {generateSampleYearData} from '../utils/sampleData';
 import {mergeDiaryData, type MergeSummary} from '../utils/syncMerge';
-import {taskMatchesList} from '../utils/taskRules';
+import {getTaskMyDayDate, taskMatchesList} from '../utils/taskRules';
 
 export interface ToastMessage {
   id: string;
@@ -319,9 +319,12 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   );
 
   const listCounts = useMemo(() => {
+    const today = getTodayKey();
     const open = data.tasks.filter((t) => !t.completed);
     return {
-      myDay: open.filter((t) => taskMatchesList(t, 'my-day')).length,
+      myDay: open.filter(
+        (t) => taskMatchesList(t, 'my-day') && getTaskMyDayDate(t) === today,
+      ).length,
       important: open.filter((t) => taskMatchesList(t, 'important')).length,
       planned: open.filter((t) => taskMatchesList(t, 'planned')).length,
       tasks: open.filter((t) => taskMatchesList(t, 'tasks')).length,
@@ -371,6 +374,10 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         completed: Boolean(input.completed),
         important: inferredScope === 'important' || Boolean(input.important),
         isMyDay: inferredScope === 'my-day',
+        myDayDate:
+          inferredScope === 'my-day'
+            ? input.myDayDate || getTodayKey()
+            : undefined,
         dueDate: input.dueDate || undefined,
         deadlineNote: input.deadlineNote?.trim() || undefined,
         listScope: inferredScope,

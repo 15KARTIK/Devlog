@@ -3,8 +3,12 @@ import {
   computeProductivityScore,
   formatLongDate,
   formatMinutes,
-  toDateKey,
 } from './dateUtils';
+import {
+  getCompletedTaskDateKey,
+  getTaskListScope,
+  getTaskMyDayDate,
+} from './taskRules';
 
 export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
   const log = data.dailyLogs[dateKey];
@@ -17,12 +21,15 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
   const score = computeProductivityScore(focusMinutes, goalMinutes);
   const events = data.calendarEvents.filter((e) => e.date === dateKey);
   const completedTasks = data.tasks.filter(
-    (t) =>
-      t.completed &&
-      t.completedAt &&
-      toDateKey(new Date(t.completedAt)) === dateKey,
+    (t) => getCompletedTaskDateKey(t) === dateKey,
   );
-  const dueTasks = data.tasks.filter((t) => !t.completed && t.dueDate === dateKey);
+  const dueTasks = data.tasks.filter((t) => {
+    if (t.completed) return false;
+    if (getTaskListScope(t) === 'my-day') {
+      return getTaskMyDayDate(t) === dateKey;
+    }
+    return t.dueDate === dateKey;
+  });
 
   const lines: string[] = [
     `# ${formatLongDate(dateKey)}`,
@@ -94,9 +101,8 @@ export function generateFullDiaryMarkdown(data: DiaryData): string {
   data.focusSessions.forEach((s) => allDates.add(s.date));
   data.calendarEvents.forEach((e) => allDates.add(e.date));
   data.tasks.forEach((t) => {
-    if (t.completed && t.completedAt) {
-      allDates.add(toDateKey(new Date(t.completedAt)));
-    }
+    const dk = getCompletedTaskDateKey(t);
+    if (dk) allDates.add(dk);
   });
 
   const sortedDates = Array.from(allDates).sort().reverse();

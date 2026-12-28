@@ -15,8 +15,12 @@ import {
   formatLongDate,
   formatMinutes,
   getTodayKey,
-  toDateKey,
 } from '../utils/dateUtils';
+import {
+  getCompletedTaskDateKey,
+  getTaskListScope,
+  getTaskMyDayDate,
+} from '../utils/taskRules';
 
 interface DayDetailViewProps {
   dateKey: string;
@@ -61,14 +65,15 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
   );
   const events = data.calendarEvents.filter((e) => e.date === dateKey);
   const completedTasks = data.tasks.filter(
-    (t) =>
-      t.completed &&
-      t.completedAt &&
-      toDateKey(new Date(t.completedAt)) === dateKey,
+    (t) => getCompletedTaskDateKey(t) === dateKey,
   );
-  const dueTasks = data.tasks.filter(
-    (t) => !t.completed && t.dueDate === dateKey,
-  );
+  const dueTasks = data.tasks.filter((t) => {
+    if (t.completed) return false;
+    if (getTaskListScope(t) === 'my-day') {
+      return getTaskMyDayDate(t) === dateKey;
+    }
+    return t.dueDate === dateKey;
+  });
   const isToday = dateKey === getTodayKey();
 
   const handleAddDid = (e: React.FormEvent) => {

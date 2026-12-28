@@ -17,6 +17,7 @@ import {
   parseDateKey,
   toDateKey,
 } from '../utils/dateUtils';
+import {getCompletedTaskDateKey} from '../utils/taskRules';
 
 const STAGE_LABELS = ['Day 1', 'Day 3', 'Day 7', 'Day 21', 'Mastered'];
 
@@ -76,9 +77,8 @@ export const StudyHubView: React.FC = () => {
     );
     const totalMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
     const tasksDone = data.tasks.filter((t) => {
-      if (!t.completed || !t.completedAt) return false;
-      const dk = toDateKey(new Date(t.completedAt));
-      return dk >= weekStart && dk <= weekEnd;
+      const dk = getCompletedTaskDateKey(t);
+      return dk !== null && dk >= weekStart && dk <= weekEnd;
     }).length;
     const byDay = new Map<string, number>();
     sessions.forEach((s) => {

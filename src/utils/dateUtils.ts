@@ -7,6 +7,7 @@ import type {
   StreakStats,
   Task,
 } from '../types';
+import {getCompletedTaskDateKey} from './taskRules';
 
 export function toDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -137,7 +138,7 @@ export function getDaySummary(
   const didTodayCount = log ? log.didToday.length : 0;
   const hasNote = Boolean(log && log.notes.trim().length > 0);
   const completedTasksCount = tasks.filter(
-    (t) => t.completed && t.completedAt && toDateKey(new Date(t.completedAt)) === dateKey,
+    (t) => getCompletedTaskDateKey(t) === dateKey,
   ).length;
   const eventCount = calendarEvents.filter((e) => e.date === dateKey).length;
   const isActive = focusMinutes > 0;
@@ -165,9 +166,8 @@ export function buildDaySummaryMap(data: DiaryData): Map<string, DaySummary> {
   Object.keys(data.dailyLogs).forEach((k) => dateKeys.add(k));
   data.calendarEvents.forEach((e) => dateKeys.add(e.date));
   data.tasks.forEach((t) => {
-    if (t.completed && t.completedAt) {
-      dateKeys.add(toDateKey(new Date(t.completedAt)));
-    }
+    const dk = getCompletedTaskDateKey(t);
+    if (dk) dateKeys.add(dk);
   });
 
   dateKeys.forEach((dateKey) => {

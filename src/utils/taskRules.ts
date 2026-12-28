@@ -44,6 +44,26 @@ export function getTaskMyDayDate(task: Task): string {
 }
 
 /**
+ * Resolves the calendar date (YYYY-MM-DD) a completed task belongs to.
+ * For My Day tasks, strictly uses `myDayDate` so completing a task after
+ * midnight (or from a past day view) never shifts it to the next day.
+ * For other lists (Important, Planned, Tasks, Assigned), uses `completedAt`.
+ */
+export function getCompletedTaskDateKey(task: Task): string | null {
+  if (!task.completed) return null;
+  if (getTaskListScope(task) === 'my-day') {
+    return getTaskMyDayDate(task);
+  }
+  if (task.completedAt) {
+    const dt = new Date(task.completedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      return toDateKey(dt);
+    }
+  }
+  return null;
+}
+
+/**
  * Exact section isolation rules:
  * - My Day: only items belonging to My Day
  * - Important: only items belonging to Important

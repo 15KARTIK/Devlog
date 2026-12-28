@@ -285,6 +285,11 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                     <span className="font-mono tabular-nums text-faint">
                       {s.startTime}–{s.endTime}
                     </span>
+                    {s.subject && (
+                      <span className="font-mono text-[11px] text-accent">
+                        {s.subject}
+                      </span>
+                    )}
                     {s.taskTitle && (
                       <span className="truncate text-ink">{s.taskTitle}</span>
                     )}

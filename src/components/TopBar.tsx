@@ -18,6 +18,7 @@ const VIEW_TITLES: Record<SidebarView, string> = {
   tasks: 'Tasks',
   assigned: 'Assigned to me',
   focus: 'Focus Clock',
+  study: 'Study Hub',
   calendar: 'Year Calendar',
   analytics: 'Analytics & Streaks',
   backup: 'Folder & Export',

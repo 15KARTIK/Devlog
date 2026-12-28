@@ -1,0 +1,702 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {
+  BookMarked,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Target,
+  Trash2,
+} from 'lucide-react';
+import {useDiary} from '../context/DiaryContext';
+import {
+  addDays,
+  formatHumanDate,
+  formatMinutes,
+  getTodayKey,
+  parseDateKey,
+  toDateKey,
+} from '../utils/dateUtils';
+
+const STAGE_LABELS = ['Day 1', 'Day 3', 'Day 7', 'Day 21', 'Mastered'];
+
+function getMondayKey(dateKey: string): string {
+  const d = parseDateKey(dateKey);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return toDateKey(d);
+}
+
+export const StudyHubView: React.FC = () => {
+  const {
+    data,
+    addRevision,
+    markRevisionDone,
+    deleteRevision,
+    addGoal,
+    deleteGoal,
+    saveWeeklyReview,
+    toggleHabitForDate,
+  } = useDiary();
+
+  const today = getTodayKey();
+  const thisMonday = getMondayKey(today);
+
+  // Revision form state
+  const [revTopic, setRevTopic] = useState('');
+  const [revSubject, setRevSubject] = useState('');
+  const [revNote, setRevNote] = useState('');
+
+  // Goal countdown form state
+  const [goalTitle, setGoalTitle] = useState('');
+  const [goalDate, setGoalDate] = useState('');
+  const [goalNote, setGoalNote] = useState('');
+
+  // Weekly review state
+  const [weekStart, setWeekStart] = useState(thisMonday);
+  const savedReview = (data.weeklyReviews || {})[weekStart];
+  const [wentWell, setWentWell] = useState(savedReview?.wentWell || '');
+  const [distracted, setDistracted] = useState(savedReview?.distracted || '');
+  const [nextGoal, setNextGoal] = useState(savedReview?.nextGoal || '');
+  const [reviewSavedHint, setReviewSavedHint] = useState(false);
+
+  useEffect(() => {
+    const r = (data.weeklyReviews || {})[weekStart];
+    setWentWell(r?.wentWell || '');
+    setDistracted(r?.distracted || '');
+    setNextGoal(r?.nextGoal || '');
+    setReviewSavedHint(false);
+  }, [weekStart, data.weeklyReviews]);
+
+  const weekEnd = addDays(weekStart, 6);
+  const weekStats = useMemo(() => {
+    const sessions = data.focusSessions.filter(
+      (s) => s.completed && s.date >= weekStart && s.date <= weekEnd,
+    );
+    const totalMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+    const tasksDone = data.tasks.filter((t) => {
+      if (!t.completed || !t.completedAt) return false;
+      const dk = toDateKey(new Date(t.completedAt));
+      return dk >= weekStart && dk <= weekEnd;
+    }).length;
+    const byDay = new Map<string, number>();
+    sessions.forEach((s) => {
+      byDay.set(s.date, (byDay.get(s.date) || 0) + s.durationMinutes);
+    });
+    let bestDay = '';
+    let bestMins = 0;
+    byDay.forEach((mins, dk) => {
+      if (mins > bestMins) {
+        bestMins = mins;
+        bestDay = dk;
+      }
+    });
+    return {
+      totalMinutes,
+      sessionCount: sessions.length,
+      tasksDone,
+      bestDay,
+      bestMins,
+    };
+  }, [data.focusSessions, data.tasks, weekStart, weekEnd]);
+
+  const revisions = data.revisions || [];
+  const dueRevisions = useMemo(
+    () =>
+      revisions
+        .filter((r) => r.stage < 4 && r.nextReviewDate <= today)
+        .sort((a, b) => a.nextReviewDate.localeCompare(b.nextReviewDate)),
+    [revisions, today],
+  );
+  const upcomingRevisions = useMemo(
+    () =>
+      revisions
+        .filter((r) => r.stage < 4 && r.nextReviewDate > today)
+        .sort((a, b) => a.nextReviewDate.localeCompare(b.nextReviewDate)),
+    [revisions, today],
+  );
+  const masteredRevisions = useMemo(
+    () => revisions.filter((r) => r.stage >= 4),
+    [revisions],
+  );
+
+  const goals = useMemo(() => {
+    const todayDate = parseDateKey(today);
+    return (data.goals || [])
+      .map((g) => {
+        const daysLeft = Math.round(
+          (parseDateKey(g.targetDate).getTime() - todayDate.getTime()) /
+            (1000 * 60 * 60 * 24),
+        );
+        return {...g, daysLeft};
+      })
+      .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  }, [data.goals, today]);
+
+  const handleAddRevision = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revTopic.trim()) return;
+    addRevision({
+      topic: revTopic,
+      subject: revSubject,
+      note: revNote,
+    });
+    setRevTopic('');
+    setRevSubject('');
+    setRevNote('');
+  };
+
+  const handleAddGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!goalTitle.trim() || !goalDate) return;
+    addGoal({title: goalTitle, targetDate: goalDate, note: goalNote});
+    setGoalTitle('');
+    setGoalDate('');
+    setGoalNote('');
+  };
+
+  const handleSaveReview = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveWeeklyReview({weekStart, wentWell, distracted, nextGoal});
+    setReviewSavedHint(true);
+    window.setTimeout(() => setReviewSavedHint(false), 2000);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 lg:px-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
+          Study Hub
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Spaced-repetition revisions, exam & big goal countdowns, and your
+          weekly review note — all saved locally.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Spaced-Repetition Revision Queue */}
+        <section className="rounded-lg border border-line bg-surface p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <BookMarked className="h-4 w-4 text-accent" />
+                <span>Revision Queue (1 · 3 · 7 · 21 days)</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Log what you learned today — DevLog schedules quick reviews
+                automatically.
+              </p>
+            </div>
+            {dueRevisions.length > 0 && (
+              <span className="font-mono text-xs tabular-nums text-amber whitespace-nowrap">
+                {dueRevisions.length} due
+              </span>
+            )}
+          </div>
+
+          <form onSubmit={handleAddRevision} className="mt-4 space-y-2">
+            <input
+              type="text"
+              value={revTopic}
+              onChange={(e) => setRevTopic(e.target.value)}
+              placeholder="Topic learned today (e.g., Binary Search on Answer)"
+              className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={revSubject}
+                onChange={(e) => setRevSubject(e.target.value)}
+                placeholder="Subject (optional)"
+                className="w-36 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <input
+                type="text"
+                value={revNote}
+                onChange={(e) => setRevNote(e.target.value)}
+                placeholder="Key hint or formula (optional)"
+                className="min-w-[140px] flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!revTopic.trim()}
+                className="flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Due Today */}
+          <div className="mt-5 space-y-4">
+            <div>
+              <h3 className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
+                Due for Revision ({dueRevisions.length})
+              </h3>
+              {dueRevisions.length === 0 ? (
+                <p className="rounded-md border border-line bg-canvas px-3 py-3 text-xs text-faint">
+                  No revisions due right now.
+                </p>
+              ) : (
+                <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+                  {dueRevisions.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex items-start justify-between gap-3 px-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-ink">
+                            {r.topic}
+                          </span>
+                          {r.subject && (
+                            <span className="font-mono text-[11px] text-accent">
+                              {r.subject}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 font-mono text-[11px] text-amber">
+                          {STAGE_LABELS[r.stage] || 'Review'} ·{' '}
+                          {r.nextReviewDate < today
+                            ? `Overdue (${formatHumanDate(r.nextReviewDate, false)})`
+                            : 'Due today'}
+                        </p>
+                        {r.note && (
+                          <p className="mt-0.5 text-xs text-muted">{r.note}</p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => markRevisionDone(r.id)}
+                          className="flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-xs font-medium text-heat-3 hover:bg-surface-hover whitespace-nowrap"
+                          title="Mark revised & schedule next interval"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>Revised</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRevision(r.id)}
+                          className="rounded p-1 text-faint hover:text-danger"
+                          aria-label={`Delete ${r.topic}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {upcomingRevisions.length > 0 && (
+              <div>
+                <h3 className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
+                  Upcoming ({upcomingRevisions.length})
+                </h3>
+                <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+                  {upcomingRevisions.slice(0, 6).map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 truncate">
+                        <span className="font-medium text-ink">{r.topic}</span>
+                        {r.subject && (
+                          <span className="ml-2 font-mono text-[11px] text-muted">
+                            {r.subject}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-[11px] tabular-nums text-faint">
+                          {STAGE_LABELS[r.stage]} ·{' '}
+                          {formatHumanDate(r.nextReviewDate, false)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteRevision(r.id)}
+                          className="rounded p-0.5 text-faint hover:text-danger"
+                          aria-label={`Delete ${r.topic}`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {masteredRevisions.length > 0 && (
+              <p className="font-mono text-[11px] text-heat-3">
+                {masteredRevisions.length} topic
+                {masteredRevisions.length === 1 ? '' : 's'} mastered
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* Big Goals & Exam Countdowns */}
+        <section className="rounded-lg border border-line bg-surface p-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Target className="h-4 w-4 text-accent" />
+              <span>Big Goals & Exam Countdowns</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Track important exams, project deadlines, or interviews. The next
+              3 also appear quietly at the top of My Day.
+            </p>
+          </div>
+
+          <form onSubmit={handleAddGoal} className="mt-4 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={goalTitle}
+                onChange={(e) => setGoalTitle(e.target.value)}
+                placeholder="Goal title (e.g., Semester Finals)"
+                className="min-w-[160px] flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <input
+                type="date"
+                value={goalDate}
+                onChange={(e) => setGoalDate(e.target.value)}
+                className="rounded-md border border-line bg-canvas px-2.5 py-2 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                aria-label="Target date"
+              />
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={goalNote}
+                onChange={(e) => setGoalNote(e.target.value)}
+                placeholder="Short note (optional)"
+                className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!goalTitle.trim() || !goalDate}
+                className="flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Goal</span>
+              </button>
+            </div>
+          </form>
+
+          {goals.length === 0 ? (
+            <p className="mt-5 rounded-md border border-line bg-canvas px-3 py-4 text-center text-xs text-faint">
+              No exam or milestone countdowns added yet.
+            </p>
+          ) : (
+            <ul className="mt-5 divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+              {goals.map((g) => (
+                <li
+                  key={g.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-ink">
+                      {g.title}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted">
+                      {formatHumanDate(g.targetDate, true)}
+                      {g.note ? ` · ${g.note}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <div className="text-right">
+                      <span
+                        className={`block font-mono text-lg font-semibold leading-none tabular-nums ${
+                          g.daysLeft < 0
+                            ? 'text-faint'
+                            : g.daysLeft <= 3
+                              ? 'text-danger'
+                              : g.daysLeft <= 10
+                                ? 'text-amber'
+                                : 'text-heat-3'
+                        }`}
+                      >
+                        {g.daysLeft < 0
+                          ? `${Math.abs(g.daysLeft)}d ago`
+                          : g.daysLeft === 0
+                            ? 'Today'
+                            : `${g.daysLeft}d`}
+                      </span>
+                      {g.daysLeft > 0 && (
+                        <span className="font-mono text-[10px] text-faint">
+                          left
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteGoal(g.id)}
+                      className="rounded p-1 text-faint hover:text-danger"
+                      aria-label={`Delete goal ${g.title}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Weekly Review Note */}
+      <section className="rounded-lg border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Weekly Review</h2>
+            <p className="mt-0.5 text-xs text-muted">
+              A simple reflection saved to your local diary each week.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWeekStart(addDays(weekStart, -7))}
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover"
+              aria-label="Previous week"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="px-2 font-mono text-xs tabular-nums text-ink whitespace-nowrap">
+              {formatHumanDate(weekStart, false)} –{' '}
+              {formatHumanDate(weekEnd, false)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setWeekStart(addDays(weekStart, 7))}
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover"
+              aria-label="Next week"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            {weekStart !== thisMonday && (
+              <button
+                type="button"
+                onClick={() => setWeekStart(thisMonday)}
+                className="ml-1 h-8 rounded-md bg-accent px-2.5 text-xs font-medium text-white hover:bg-accent-hover whitespace-nowrap"
+              >
+                This Week
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Auto-computed Weekly Summary Row */}
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+            <div className="text-[11px] text-muted">Focus Time</div>
+            <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
+              {formatMinutes(weekStats.totalMinutes)}
+            </div>
+          </div>
+          <div className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+            <div className="text-[11px] text-muted">Sessions</div>
+            <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
+              {weekStats.sessionCount}
+            </div>
+          </div>
+          <div className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+            <div className="text-[11px] text-muted">Tasks Finished</div>
+            <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
+              {weekStats.tasksDone}
+            </div>
+          </div>
+          <div className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+            <div className="text-[11px] text-muted">Best Day</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-heat-3">
+              {weekStats.bestDay
+                ? `${formatHumanDate(weekStats.bestDay, false)} (${formatMinutes(weekStats.bestMins)})`
+                : '—'}
+            </div>
+          </div>
+        </div>
+
+        {/* Weekly Habits Tracker (Mon–Sun) */}
+        <div className="mt-5 rounded-md border border-line bg-canvas p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-ink">
+                Weekly Habits (Mon – Sun)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Synced directly with the Daily Habits checklist in My Day. Click
+                any box to toggle.
+              </p>
+            </div>
+            {(data.habits || []).length > 0 && (() => {
+              const habits = data.habits || [];
+              const logs = data.habitLogs || {};
+              const weekDays = Array.from({length: 7}, (_, i) =>
+                addDays(weekStart, i),
+              );
+              const totalPossible = habits.length * 7;
+              const totalDone = habits.reduce(
+                (acc, h) =>
+                  acc +
+                  weekDays.filter((dk) => (logs[dk] || []).includes(h.id))
+                    .length,
+                0,
+              );
+              const pct =
+                totalPossible > 0
+                  ? Math.round((totalDone / totalPossible) * 100)
+                  : 0;
+              return (
+                <span className="font-mono text-xs tabular-nums text-heat-3">
+                  {totalDone}/{totalPossible} ({pct}%)
+                </span>
+              );
+            })()}
+          </div>
+
+          {(data.habits || []).length === 0 ? (
+            <p className="mt-3 text-xs text-faint">
+              No daily habits added yet. Add habits in My Day to track your
+              weekly consistency here.
+            </p>
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[460px] border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-line text-[11px] text-muted">
+                    <th className="py-1.5 pr-3 text-left font-medium">Habit</th>
+                    {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(
+                      (label, idx) => {
+                        const dk = addDays(weekStart, idx);
+                        const isTodayCol = dk === today;
+                        return (
+                          <th
+                            key={label}
+                            className={`w-11 py-1.5 text-center font-mono font-normal ${
+                              isTodayCol ? 'text-accent font-semibold' : ''
+                            }`}
+                            title={dk}
+                          >
+                            <div>{label}</div>
+                            <div className="text-[10px] text-faint">
+                              {dk.slice(8)}
+                            </div>
+                          </th>
+                        );
+                      },
+                    )}
+                    <th className="w-14 py-1.5 pl-2 text-right font-mono font-normal">
+                      Done
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {(data.habits || []).map((h) => {
+                    const logs = data.habitLogs || {};
+                    const weekDays = Array.from({length: 7}, (_, i) =>
+                      addDays(weekStart, i),
+                    );
+                    const doneCount = weekDays.filter((dk) =>
+                      (logs[dk] || []).includes(h.id),
+                    ).length;
+                    return (
+                      <tr key={h.id}>
+                        <td className="py-2 pr-3 font-medium text-ink">
+                          {h.name}
+                        </td>
+                        {weekDays.map((dk) => {
+                          const done = (logs[dk] || []).includes(h.id);
+                          return (
+                            <td key={dk} className="py-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => toggleHabitForDate(h.id, dk)}
+                                className={`mx-auto flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                                  done
+                                    ? 'border-heat-3 bg-heat-3 text-white'
+                                    : 'border-line bg-surface hover:border-accent'
+                                }`}
+                                title={`${h.name} on ${formatHumanDate(dk, false)}`}
+                                aria-label={`Toggle ${h.name} on ${dk}`}
+                              >
+                                {done && <Check className="h-3 w-3" />}
+                              </button>
+                            </td>
+                          );
+                        })}
+                        <td className="py-2 pl-2 text-right font-mono tabular-nums text-muted">
+                          {doneCount}/7
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={handleSaveReview}
+          className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3"
+        >
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              What went well?
+            </label>
+            <textarea
+              rows={4}
+              value={wentWell}
+              onChange={(e) => setWentWell(e.target.value)}
+              placeholder="Wins, consistency, topics mastered..."
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              What distracted me?
+            </label>
+            <textarea
+              rows={4}
+              value={distracted}
+              onChange={(e) => setDistracted(e.target.value)}
+              placeholder="Phone, late sleep, unclear goals..."
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              Next week’s #1 goal
+            </label>
+            <textarea
+              rows={4}
+              value={nextGoal}
+              onChange={(e) => setNextGoal(e.target.value)}
+              placeholder="One clear focus for next week..."
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-3 md:col-span-3">
+            {reviewSavedHint && (
+              <span className="text-xs text-heat-3">Saved locally</span>
+            )}
+            <button
+              type="submit"
+              className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover"
+            >
+              Save Weekly Review
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+};

@@ -1,21 +1,29 @@
 import React, {useMemo, useState} from 'react';
 import {
+  ArrowRight,
   CalendarClock,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  Flame,
   Play,
   Plus,
   RefreshCw,
   Star,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import type {Task, TaskListView as TaskListViewType} from '../types';
 import {getDailyMotivation} from '../utils/dailyMotivation';
-import {addDays, formatHumanDate, getTodayKey} from '../utils/dateUtils';
+import {
+  addDays,
+  formatHumanDate,
+  getTodayKey,
+  parseDateKey,
+} from '../utils/dateUtils';
 import {
   getDeadlineInfo,
   getListLabel,
@@ -80,13 +88,18 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
     updateTask,
     toggleTaskComplete,
     deleteTask,
+    addHabit,
+    deleteHabit,
+    toggleHabitForDate,
     setTimerLinkedTask,
     setActiveView,
+    pushToast,
   } = useDiary();
 
   const [newTitle, setNewTitle] = useState('');
   const [newDueDate, setNewDueDate] = useState('');
   const [newDeadlineNote, setNewDeadlineNote] = useState('');
+  const [newHabitName, setNewHabitName] = useState('');
   const [statusFilter, setStatusFilter] = useState<'open' | 'completed' | 'all'>(
     'open',
   );
@@ -179,6 +192,47 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
     setTimerLinkedTask(taskId);
     setActiveView('focus');
   };
+
+  const habits = data.habits || [];
+  const habitLogs = data.habitLogs || {};
+  const completedHabitsForDay = habitLogs[selectedDate] || [];
+  const upcomingGoals = useMemo(() => {
+    const todayDate = parseDateKey(today);
+    return (data.goals || [])
+      .map((g) => {
+        const diff = Math.round(
+          (parseDateKey(g.targetDate).getTime() - todayDate.getTime()) /
+            (1000 * 60 * 60 * 24),
+        );
+        return {...g, daysLeft: diff};
+      })
+      .filter((g) => g.daysLeft >= 0)
+      .sort((a, b) => a.daysLeft - b.daysLeft)
+      .slice(0, 3);
+  }, [data.goals, today]);
+
+  const computeHabitStreak = (habitId: string): number => {
+    let count = 0;
+    let cursor = selectedDate;
+    // Allow streak to continue from yesterday if selectedDate isn't checked yet
+    if (!((habitLogs[cursor] || []).includes(habitId))) {
+      cursor = addDays(cursor, -1);
+    }
+    while ((habitLogs[cursor] || []).includes(habitId)) {
+      count += 1;
+      cursor = addDays(cursor, -1);
+    }
+    return count;
+  };
+
+  const handleAddHabit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newHabitName.trim()) return;
+    addHabit(newHabitName);
+    setNewHabitName('');
+  };
+
+  const SUGGESTED_HABITS = ['Exercise', 'Read', 'Sleep on time', 'Revision', 'No doomscrolling'];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8">
@@ -286,6 +340,32 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* Upcoming Goal Countdown Strip (My Day - only when goals exist) */}
+          {isMyDay && upcomingGoals.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveView('study')}
+              className="flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface px-4 py-2.5 text-left text-xs transition-colors hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-1.5 font-medium text-muted">
+                <Target className="h-3.5 w-3.5 text-accent" />
+                <span>Goals</span>
+              </span>
+              {upcomingGoals.map((g) => (
+                <span key={g.id} className="flex items-center gap-1.5">
+                  <span className="text-ink font-medium">{g.title}</span>
+                  <span
+                    className={`font-mono tabular-nums ${
+                      g.daysLeft <= 3 ? 'text-danger' : g.daysLeft <= 10 ? 'text-amber' : 'text-heat-3'
+                    }`}
+                  >
+                    {g.daysLeft === 0 ? 'Today' : `${g.daysLeft}d left`}
+                  </span>
+                </span>
+              ))}
+            </button>
           )}
 
           {/* Daily Motivation / Yesterday's Reflection Banner (My Day - Today only) */}
@@ -476,6 +556,20 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {isMyDay && !task.completed && selectedDate < today && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateTask(task.id, {myDayDate: today});
+                            pushToast(`Moved "${task.title}" to Today`, 'success');
+                          }}
+                          className="flex items-center gap-1 rounded border border-line bg-canvas px-2 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-surface-hover whitespace-nowrap"
+                          title="Move this unfinished task to Today"
+                        >
+                          <span>Today</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
                       {!task.completed && (
                         <button
                           type="button"
@@ -675,9 +769,117 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           )}
         </div>
 
-        {/* Selected Day's Log Side Panel on My Day */}
+        {/* Selected Day's Log & Daily Habits Side Panel on My Day */}
         {isMyDay && (
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-5">
+            {/* Daily Life Habits Card */}
+            <section className="rounded-lg border border-line bg-surface p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">
+                    Daily Habits
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Simple life basics with mini streaks.
+                  </p>
+                </div>
+                {habits.length > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {habits.filter((h) => completedHabitsForDay.includes(h.id)).length}
+                    /{habits.length}
+                  </span>
+                )}
+              </div>
+
+              {habits.length > 0 ? (
+                <ul className="mt-3 divide-y divide-line">
+                  {habits.map((h) => {
+                    const done = completedHabitsForDay.includes(h.id);
+                    const streak = computeHabitStreak(h.id);
+                    return (
+                      <li
+                        key={h.id}
+                        className="group flex items-center justify-between gap-2 py-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleHabitForDate(h.id, selectedDate)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                              done
+                                ? 'border-heat-3 bg-heat-3 text-white'
+                                : 'border-faint hover:border-accent'
+                            }`}
+                          >
+                            {done && <Check className="h-3 w-3" />}
+                          </span>
+                          <span
+                            className={`truncate text-sm ${
+                              done ? 'text-muted line-through' : 'text-ink'
+                            }`}
+                          >
+                            {h.name}
+                          </span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {streak > 0 && (
+                            <span className="flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-amber">
+                              <Flame className="h-3 w-3" />
+                              {streak}d
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => deleteHabit(h.id)}
+                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                            aria-label={`Remove habit ${h.name}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {SUGGESTED_HABITS.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => addHabit(name)}
+                      className="rounded border border-line bg-canvas px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent hover:text-ink"
+                    >
+                      + {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleAddHabit}
+                className="mt-3 flex items-center gap-2 border-t border-line pt-3"
+              >
+                <input
+                  type="text"
+                  value={newHabitName}
+                  onChange={(e) => setNewHabitName(e.target.value)}
+                  placeholder="Add custom habit..."
+                  className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!newHabitName.trim()}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover disabled:opacity-40"
+                  aria-label="Add habit"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </section>
+
             <DailyLogPanel dateKey={selectedDate} compact />
           </div>
         )}

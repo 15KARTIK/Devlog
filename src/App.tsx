@@ -1,12 +1,13 @@
 import React from 'react';
 import {AnalyticsView} from './components/AnalyticsView';
+import {DayCountdownBox} from './components/DayCountdownBox';
 import {ExportBackupView} from './components/ExportBackupView';
 import {FocusClockView} from './components/FocusClockView';
 import {SearchModal} from './components/SearchModal';
-import {Sidebar} from './components/Sidebar';
+import {StudyHubView} from './components/StudyHubView';
 import {TaskListView} from './components/TaskListView';
 import {ToastContainer} from './components/Toast';
-import {TopBar} from './components/TopBar';
+import {TopTabBar} from './components/TopTabBar';
 import {YearCalendarView} from './components/YearCalendarView';
 import {DiaryProvider, useDiary} from './context/DiaryContext';
 
@@ -23,6 +24,8 @@ const WorkspaceShell: React.FC = () => {
         return <TaskListView listType={activeView} />;
       case 'focus':
         return <FocusClockView />;
+      case 'study':
+        return <StudyHubView />;
       case 'calendar':
         return <YearCalendarView />;
       case 'analytics':
@@ -33,13 +36,11 @@ const WorkspaceShell: React.FC = () => {
   };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink">
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <TopBar />
-        <main className="flex-1 overflow-y-auto">{renderView()}</main>
-      </div>
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink">
+      <TopTabBar />
+      <main className="flex-1 overflow-y-auto pb-16">{renderView()}</main>
       <SearchModal />
+      <DayCountdownBox />
       <ToastContainer />
     </div>
   );

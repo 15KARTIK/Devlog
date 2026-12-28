@@ -13,13 +13,19 @@ import type {
   DailyLog,
   DaySummary,
   DiaryData,
+  DistractionItem,
   FocusSession,
+  GoalCountdown,
+  HabitItem,
+  RevisionItem,
   SidebarView,
   StreakStats,
   Task,
   UserPreferences,
+  WeeklyReview,
 } from '../types';
 import {
+  addDays,
   buildDaySummaryMap,
   computeStreaks,
   formatTimeHHMM,
@@ -27,6 +33,7 @@ import {
   getTodayKey,
   toDateKey,
 } from '../utils/dateUtils';
+import {playChime} from '../utils/sound';
 import {
   clearStoredFolderHandle,
   createEmptyDiaryData,
@@ -80,6 +87,7 @@ interface DiaryContextValue {
     planned: number;
     tasks: number;
     assigned: number;
+    revisionsDue: number;
   };
 
   // Theme & Preferences
@@ -100,8 +108,10 @@ interface DiaryContextValue {
 
   // Focus Sessions & Live Timer
   timer: ActiveTimerState;
+  setTimerMode: (mode: 'focus' | 'break', customMinutes?: number) => void;
   setTimerDuration: (minutes: number) => void;
   setTimerLinkedTask: (taskId?: string) => void;
+  setTimerSubject: (subject: string) => void;
   setTimerNote: (note: string) => void;
   startTimer: () => void;
   pauseTimer: () => void;
@@ -110,11 +120,36 @@ interface DiaryContextValue {
   addManualFocusSession: (input: {
     date: string;
     durationMinutes: number;
+    subject?: string;
     taskId?: string;
     note?: string;
   }) => void;
   moveFocusSessionDate: (id: string, newDate: string) => void;
   deleteFocusSession: (id: string) => void;
+
+  // Habits, Revisions, Weekly Reviews, Goals & Distractions
+  addHabit: (name: string) => void;
+  deleteHabit: (id: string) => void;
+  toggleHabitForDate: (habitId: string, dateKey: string) => void;
+  addRevision: (input: {
+    topic: string;
+    subject?: string;
+    note?: string;
+    learnedDate?: string;
+  }) => void;
+  markRevisionDone: (id: string) => void;
+  deleteRevision: (id: string) => void;
+  saveWeeklyReview: (input: {
+    weekStart: string;
+    wentWell: string;
+    distracted: string;
+    nextGoal: string;
+  }) => void;
+  addGoal: (input: {title: string; targetDate: string; note?: string}) => void;
+  deleteGoal: (id: string) => void;
+  addDistraction: (text: string) => void;
+  deleteDistraction: (id: string) => void;
+  moveDistractionToToday: (id: string) => void;
 
   // Calendar Events & Offline .ics
   addCalendarEvent: (input: Omit<CalendarEvent, 'id'>) => void;
@@ -188,12 +223,14 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
 
   // Live Focus Timer state (persists across view changes)
   const [timer, setTimer] = useState<ActiveTimerState>(() => ({
+    mode: 'focus',
     status: 'idle',
     durationMinutes: data.preferences.defaultFocusDuration || 25,
     remainingSeconds: (data.preferences.defaultFocusDuration || 25) * 60,
     endTimestamp: null,
     startedAtIso: null,
     linkedTaskId: undefined,
+    subject: '',
     sessionNote: '',
   }));
 
@@ -298,7 +335,20 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     return () => {
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
-  }, [data.tasks, data.focusSessions, data.dailyLogs, data.calendarEvents, folderHandle, selectedDate]);
+  }, [
+    data.tasks,
+    data.focusSessions,
+    data.dailyLogs,
+    data.calendarEvents,
+    data.habits,
+    data.habitLogs,
+    data.revisions,
+    data.weeklyReviews,
+    data.goals,
+    data.distractions,
+    folderHandle,
+    selectedDate,
+  ]);
 
   // Derived helpers
   const summaryMap = useMemo(() => buildDaySummaryMap(data), [data]);
@@ -323,6 +373,9 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   const listCounts = useMemo(() => {
     const today = getTodayKey();
     const open = data.tasks.filter((t) => !t.completed);
+    const revisionsDue = (data.revisions || []).filter(
+      (r) => r.stage < 4 && r.nextReviewDate <= today,
+    ).length;
     return {
       myDay: open.filter(
         (t) => taskMatchesList(t, 'my-day') && getTaskMyDayDate(t) === today,
@@ -331,8 +384,9 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       planned: open.filter((t) => taskMatchesList(t, 'planned')).length,
       tasks: open.filter((t) => taskMatchesList(t, 'tasks')).length,
       assigned: open.filter((t) => taskMatchesList(t, 'assigned')).length,
+      revisionsDue,
     };
-  }, [data.tasks]);
+  }, [data.tasks, data.revisions]);
 
   // Preferences
   const toggleTheme = useCallback(() => {
@@ -542,6 +596,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       startedAtIso: string | null,
       linkedTaskId?: string,
       note?: string,
+      subject?: string,
     ) => {
       const endDate = new Date();
       const startDate = startedAtIso
@@ -559,6 +614,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         endTime: formatTimeHHMM(endDate),
         durationMinutes: Math.max(1, Math.round(durationMinutes)),
         targetMinutes: Math.max(1, Math.round(targetMinutes)),
+        subject: (subject || '').trim() || undefined,
         taskId: task?.id,
         taskTitle: task?.title,
         note: (note || '').trim(),
@@ -587,49 +643,139 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       if (remaining <= 0) {
         window.clearInterval(interval);
         const snap = timer;
-        logCompletedSession(
-          snap.durationMinutes,
-          snap.durationMinutes,
-          snap.startedAtIso,
-          snap.linkedTaskId,
-          snap.sessionNote,
-        );
-        setTimer((prev) => ({
-          ...prev,
-          status: 'idle',
-          remainingSeconds: prev.durationMinutes * 60,
-          endTimestamp: null,
-          startedAtIso: null,
-          sessionNote: '',
-        }));
+        const prefs = dataRef.current.preferences;
+        const soundOn = prefs.soundEnabled !== false;
+
+        if (snap.mode === 'focus') {
+          logCompletedSession(
+            snap.durationMinutes,
+            snap.durationMinutes,
+            snap.startedAtIso,
+            snap.linkedTaskId,
+            snap.sessionNote,
+            snap.subject,
+          );
+          if (soundOn) playChime('focus-done');
+
+          if (prefs.autoBreakEnabled) {
+            const breakMins = Math.max(
+              1,
+              Math.min(60, prefs.breakDurationMinutes || 5),
+            );
+            setTimer((prev) => ({
+              ...prev,
+              mode: 'break',
+              status: 'running',
+              durationMinutes: breakMins,
+              remainingSeconds: breakMins * 60,
+              endTimestamp: Date.now() + breakMins * 60 * 1000,
+              startedAtIso: new Date().toISOString(),
+              sessionNote: '',
+            }));
+            pushToast(`Break started (${breakMins}m) — rest your eyes`, 'default');
+          } else {
+            setTimer((prev) => ({
+              ...prev,
+              status: 'idle',
+              remainingSeconds: prev.durationMinutes * 60,
+              endTimestamp: null,
+              startedAtIso: null,
+              sessionNote: '',
+            }));
+          }
+        } else {
+          // Break finished -> switch smoothly back to idle Focus mode
+          if (soundOn) playChime('break-done');
+          const focusMins = prefs.defaultFocusDuration || 25;
+          setTimer((prev) => ({
+            ...prev,
+            mode: 'focus',
+            status: 'idle',
+            durationMinutes: focusMins,
+            remainingSeconds: focusMins * 60,
+            endTimestamp: null,
+            startedAtIso: null,
+          }));
+          pushToast('Break complete — ready to focus again', 'success');
+        }
       } else {
         setTimer((prev) => ({...prev, remainingSeconds: remaining}));
       }
     }, 250);
     return () => window.clearInterval(interval);
-  }, [timer.status, timer.endTimestamp, timer.durationMinutes, timer.startedAtIso, timer.linkedTaskId, timer.sessionNote, logCompletedSession]);
+  }, [
+    timer.mode,
+    timer.status,
+    timer.endTimestamp,
+    timer.durationMinutes,
+    timer.startedAtIso,
+    timer.linkedTaskId,
+    timer.subject,
+    timer.sessionNote,
+    logCompletedSession,
+    pushToast,
+  ]);
+
+  const setTimerMode = useCallback(
+    (mode: 'focus' | 'break', customMinutes?: number) => {
+      const prefs = dataRef.current.preferences;
+      const mins = customMinutes
+        ? Math.max(1, Math.min(240, Math.round(customMinutes)))
+        : mode === 'break'
+          ? Math.max(1, Math.min(60, prefs.breakDurationMinutes || 5))
+          : Math.max(1, Math.min(240, prefs.defaultFocusDuration || 25));
+      setTimer((prev) => ({
+        ...prev,
+        mode,
+        status: 'idle',
+        durationMinutes: mins,
+        remainingSeconds: mins * 60,
+        endTimestamp: null,
+        startedAtIso: null,
+      }));
+    },
+    [],
+  );
 
   const setTimerDuration = useCallback((minutes: number) => {
     const safe = Math.max(1, Math.min(240, Math.round(minutes)));
-    setTimer((prev) => ({
-      ...prev,
-      status: 'idle',
-      durationMinutes: safe,
-      remainingSeconds: safe * 60,
-      endTimestamp: null,
-      startedAtIso: null,
-    }));
-    setData((prev) => ({
-      ...prev,
-      preferences: {
-        ...prev.preferences,
-        defaultFocusDuration: safe,
-      },
-    }));
+    setTimer((prev) => {
+      if (prev.mode === 'break') {
+        const safeBreak = Math.max(1, Math.min(60, safe));
+        setData((d) => ({
+          ...d,
+          preferences: {...d.preferences, breakDurationMinutes: safeBreak},
+        }));
+        return {
+          ...prev,
+          status: 'idle',
+          durationMinutes: safeBreak,
+          remainingSeconds: safeBreak * 60,
+          endTimestamp: null,
+          startedAtIso: null,
+        };
+      }
+      setData((d) => ({
+        ...d,
+        preferences: {...d.preferences, defaultFocusDuration: safe},
+      }));
+      return {
+        ...prev,
+        status: 'idle',
+        durationMinutes: safe,
+        remainingSeconds: safe * 60,
+        endTimestamp: null,
+        startedAtIso: null,
+      };
+    });
   }, []);
 
   const setTimerLinkedTask = useCallback((taskId?: string) => {
     setTimer((prev) => ({...prev, linkedTaskId: taskId}));
+  }, []);
+
+  const setTimerSubject = useCallback((subject: string) => {
+    setTimer((prev) => ({...prev, subject}));
   }, []);
 
   const setTimerNote = useCallback((note: string) => {
@@ -679,6 +825,19 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   }, []);
 
   const finishAndLogTimer = useCallback(() => {
+    if (timer.mode === 'break') {
+      const focusMins = dataRef.current.preferences.defaultFocusDuration || 25;
+      setTimer((prev) => ({
+        ...prev,
+        mode: 'focus',
+        status: 'idle',
+        durationMinutes: focusMins,
+        remainingSeconds: focusMins * 60,
+        endTimestamp: null,
+        startedAtIso: null,
+      }));
+      return;
+    }
     const elapsedSeconds =
       timer.durationMinutes * 60 - timer.remainingSeconds;
     const minutesToLog =
@@ -691,6 +850,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       timer.startedAtIso,
       timer.linkedTaskId,
       timer.sessionNote,
+      timer.subject,
     );
     setTimer((prev) => ({
       ...prev,
@@ -706,6 +866,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     (input: {
       date: string;
       durationMinutes: number;
+      subject?: string;
       taskId?: string;
       note?: string;
     }) => {
@@ -721,6 +882,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         endTime: formatTimeHHMM(end),
         durationMinutes: Math.max(1, Math.round(input.durationMinutes)),
         targetMinutes: Math.max(1, Math.round(input.durationMinutes)),
+        subject: (input.subject || '').trim() || undefined,
         taskId: task?.id,
         taskTitle: task?.title,
         note: (input.note || '').trim(),
@@ -755,6 +917,215 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       focusSessions: prev.focusSessions.filter((s) => s.id !== id),
     }));
   }, []);
+
+  // Habits (Life Basics with mini streaks)
+  const addHabit = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const habit: HabitItem = {
+      id: crypto.randomUUID(),
+      name: trimmed,
+      createdAt: getTodayKey(),
+    };
+    setData((prev) => ({
+      ...prev,
+      habits: [...(prev.habits || []), habit],
+    }));
+  }, []);
+
+  const deleteHabit = useCallback((id: string) => {
+    setData((prev) => {
+      const nextLogs: Record<string, string[]> = {};
+      Object.entries(prev.habitLogs || {}).forEach(([dk, ids]) => {
+        const filtered = ids.filter((hid) => hid !== id);
+        if (filtered.length > 0) nextLogs[dk] = filtered;
+      });
+      return {
+        ...prev,
+        habits: (prev.habits || []).filter((h) => h.id !== id),
+        habitLogs: nextLogs,
+      };
+    });
+  }, []);
+
+  const toggleHabitForDate = useCallback((habitId: string, dateKey: string) => {
+    setData((prev) => {
+      const existing = (prev.habitLogs || {})[dateKey] || [];
+      const has = existing.includes(habitId);
+      const nextIds = has
+        ? existing.filter((id) => id !== habitId)
+        : [...existing, habitId];
+      return {
+        ...prev,
+        habitLogs: {
+          ...(prev.habitLogs || {}),
+          [dateKey]: nextIds,
+        },
+      };
+    });
+  }, []);
+
+  // Spaced-Repetition Revision Queue (1, 3, 7, 21 days)
+  const addRevision = useCallback(
+    (input: {
+      topic: string;
+      subject?: string;
+      note?: string;
+      learnedDate?: string;
+    }) => {
+      const topic = input.topic.trim();
+      if (!topic) return;
+      const learned = input.learnedDate || getTodayKey();
+      const item: RevisionItem = {
+        id: crypto.randomUUID(),
+        topic,
+        subject: input.subject?.trim() || undefined,
+        note: input.note?.trim() || undefined,
+        learnedDate: learned,
+        stage: 0,
+        nextReviewDate: addDays(learned, 1),
+      };
+      setData((prev) => ({
+        ...prev,
+        revisions: [item, ...(prev.revisions || [])],
+      }));
+      pushToast(`Added "${topic}" — review tomorrow`, 'success');
+    },
+    [pushToast],
+  );
+
+  const markRevisionDone = useCallback(
+    (id: string) => {
+      const INTERVALS = [1, 3, 7, 21];
+      const today = getTodayKey();
+      setData((prev) => ({
+        ...prev,
+        revisions: (prev.revisions || []).map((r) => {
+          if (r.id !== id) return r;
+          const nextStage = r.stage + 1;
+          if (nextStage >= INTERVALS.length) {
+            return {
+              ...r,
+              stage: 4,
+              lastReviewedDate: today,
+            };
+          }
+          const daysAhead = INTERVALS[nextStage];
+          return {
+            ...r,
+            stage: nextStage,
+            lastReviewedDate: today,
+            nextReviewDate: addDays(today, daysAhead),
+          };
+        }),
+      }));
+      pushToast('Revision logged — next review scheduled', 'success');
+    },
+    [pushToast],
+  );
+
+  const deleteRevision = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      revisions: (prev.revisions || []).filter((r) => r.id !== id),
+    }));
+  }, []);
+
+  // Weekly Review
+  const saveWeeklyReview = useCallback(
+    (input: {
+      weekStart: string;
+      wentWell: string;
+      distracted: string;
+      nextGoal: string;
+    }) => {
+      const review: WeeklyReview = {
+        ...input,
+        updatedAt: new Date().toISOString(),
+      };
+      setData((prev) => ({
+        ...prev,
+        weeklyReviews: {
+          ...(prev.weeklyReviews || {}),
+          [input.weekStart]: review,
+        },
+      }));
+    },
+    [],
+  );
+
+  // Big Goals / Exam Countdowns
+  const addGoal = useCallback(
+    (input: {title: string; targetDate: string; note?: string}) => {
+      const title = input.title.trim();
+      if (!title || !input.targetDate) return;
+      const goal: GoalCountdown = {
+        id: crypto.randomUUID(),
+        title,
+        targetDate: input.targetDate,
+        note: input.note?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      setData((prev) => ({
+        ...prev,
+        goals: [...(prev.goals || []), goal].sort((a, b) =>
+          a.targetDate.localeCompare(b.targetDate),
+        ),
+      }));
+      pushToast(`Added goal countdown: ${title}`, 'success');
+    },
+    [pushToast],
+  );
+
+  const deleteGoal = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      goals: (prev.goals || []).filter((g) => g.id !== id),
+    }));
+  }, []);
+
+  // Focus Distraction Dump
+  const addDistraction = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const now = new Date();
+    const item: DistractionItem = {
+      id: crypto.randomUUID(),
+      text: trimmed,
+      createdAt: formatTimeHHMM(now),
+      date: getTodayKey(),
+    };
+    setData((prev) => ({
+      ...prev,
+      distractions: [item, ...(prev.distractions || [])],
+    }));
+  }, []);
+
+  const deleteDistraction = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      distractions: (prev.distractions || []).filter((d) => d.id !== id),
+    }));
+  }, []);
+
+  const moveDistractionToToday = useCallback(
+    (id: string) => {
+      const item = (dataRef.current.distractions || []).find((d) => d.id === id);
+      if (!item) return;
+      addTask({
+        title: item.text,
+        listScope: 'my-day',
+        isMyDay: true,
+        myDayDate: getTodayKey(),
+      });
+      setData((prev) => ({
+        ...prev,
+        distractions: (prev.distractions || []).filter((d) => d.id !== id),
+      }));
+      pushToast('Moved thought to My Day', 'success');
+    },
+    [addTask, pushToast],
+  );
 
   // Calendar Events & Offline .ics
   const addCalendarEvent = useCallback((input: Omit<CalendarEvent, 'id'>) => {
@@ -1018,6 +1389,20 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
           calendarEvents: Array.isArray(parsed.calendarEvents)
             ? parsed.calendarEvents
             : [],
+          habits: Array.isArray(parsed.habits) ? parsed.habits : [],
+          habitLogs:
+            parsed.habitLogs && typeof parsed.habitLogs === 'object'
+              ? parsed.habitLogs
+              : {},
+          revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
+          weeklyReviews:
+            parsed.weeklyReviews && typeof parsed.weeklyReviews === 'object'
+              ? parsed.weeklyReviews
+              : {},
+          goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+          distractions: Array.isArray(parsed.distractions)
+            ? parsed.distractions
+            : [],
           preferences: {
             ...defaults.preferences,
             ...(parsed.preferences || {}),
@@ -1115,8 +1500,10 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     updateDayNotes,
     updateDayFocusGoal,
     timer,
+    setTimerMode,
     setTimerDuration,
     setTimerLinkedTask,
+    setTimerSubject,
     setTimerNote,
     startTimer,
     pauseTimer,
@@ -1125,6 +1512,18 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     addManualFocusSession,
     moveFocusSessionDate,
     deleteFocusSession,
+    addHabit,
+    deleteHabit,
+    toggleHabitForDate,
+    addRevision,
+    markRevisionDone,
+    deleteRevision,
+    saveWeeklyReview,
+    addGoal,
+    deleteGoal,
+    addDistraction,
+    deleteDistraction,
+    moveDistractionToToday,
     addCalendarEvent,
     deleteCalendarEvent,
     importIcsText,

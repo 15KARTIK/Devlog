@@ -101,6 +101,30 @@ export const AnalyticsView: React.FC = () => {
     [chartSeries],
   );
 
+  const [subjectRange, setSubjectRange] = useState<'7d' | '30d' | 'all'>('30d');
+  const subjectBreakdown = useMemo(() => {
+    const cutoff =
+      subjectRange === 'all'
+        ? ''
+        : addDays(today, subjectRange === '7d' ? -6 : -29);
+    const map = new Map<string, {minutes: number; sessions: number}>();
+    data.focusSessions.forEach((s) => {
+      if (!s.completed) return;
+      if (cutoff && s.date < cutoff) return;
+      const key = s.subject?.trim() || 'Untagged';
+      const cur = map.get(key) || {minutes: 0, sessions: 0};
+      map.set(key, {
+        minutes: cur.minutes + s.durationMinutes,
+        sessions: cur.sessions + 1,
+      });
+    });
+    const list = Array.from(map.entries())
+      .map(([subject, val]) => ({subject, ...val}))
+      .sort((a, b) => b.minutes - a.minutes);
+    const total = list.reduce((sum, item) => sum + item.minutes, 0);
+    return {list, total};
+  }, [data.focusSessions, subjectRange, today]);
+
   const openDayLog = (dateKey: string) => {
     setSelectedDate(dateKey);
     setDayModalOpen(true);
@@ -620,6 +644,68 @@ export const AnalyticsView: React.FC = () => {
           </svg>
         </section>
       </div>
+
+      {/* Hours by Subject Breakdown */}
+      <section className="rounded-lg border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">
+              Hours by Subject
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Tag a subject in Focus Clock to track where your study time goes.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
+            {(['7d', '30d', 'all'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setSubjectRange(r)}
+                className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
+                  subjectRange === r
+                    ? 'bg-surface text-ink'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                {r === 'all' ? 'All' : r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {subjectBreakdown.list.length === 0 ? (
+          <p className="mt-4 text-xs text-faint">
+            No focus sessions recorded in this period yet.
+          </p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {subjectBreakdown.list.map((row) => {
+              const pct =
+                subjectBreakdown.total > 0
+                  ? Math.round((row.minutes / subjectBreakdown.total) * 100)
+                  : 0;
+              return (
+                <div key={row.subject} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-ink">{row.subject}</span>
+                    <span className="font-mono tabular-nums text-muted">
+                      {formatMinutes(row.minutes)} · {pct}% ({row.sessions}{' '}
+                      session{row.sessions === 1 ? '' : 's'})
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
+                    <div
+                      className="h-full rounded-full bg-accent transition-[width] duration-200"
+                      style={{width: `${Math.max(2, pct)}%`}}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {dayModalOpen && (
         <DayDetailView

@@ -5,6 +5,7 @@ export type SidebarView =
   | 'tasks'
   | 'assigned'
   | 'focus'
+  | 'study'
   | 'calendar'
   | 'analytics'
   | 'backup';
@@ -39,6 +40,7 @@ export interface FocusSession {
   endTime: string; // HH:mm
   durationMinutes: number;
   targetMinutes: number;
+  subject?: string;
   taskId?: string;
   taskTitle?: string;
   note: string;
@@ -70,6 +72,46 @@ export interface CalendarEvent {
   uid?: string;
 }
 
+export interface HabitItem {
+  id: string;
+  name: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface RevisionItem {
+  id: string;
+  topic: string;
+  subject?: string;
+  note?: string;
+  learnedDate: string; // YYYY-MM-DD
+  stage: number; // 0 -> 1d, 1 -> 3d, 2 -> 7d, 3 -> 21d, 4 -> mastered
+  nextReviewDate: string; // YYYY-MM-DD
+  lastReviewedDate?: string;
+}
+
+export interface WeeklyReview {
+  weekStart: string; // Monday YYYY-MM-DD
+  wentWell: string;
+  distracted: string;
+  nextGoal: string;
+  updatedAt: string; // ISO
+}
+
+export interface GoalCountdown {
+  id: string;
+  title: string;
+  targetDate: string; // YYYY-MM-DD
+  note?: string;
+  createdAt: string; // ISO
+}
+
+export interface DistractionItem {
+  id: string;
+  text: string;
+  createdAt: string; // HH:mm
+  date: string; // YYYY-MM-DD
+}
+
 export interface UserPreferences {
   theme: 'dark' | 'light';
   defaultFocusDuration: number; // minutes
@@ -81,6 +123,9 @@ export interface UserPreferences {
   hasSampleData?: boolean;
   clearPasswordHash?: string;
   clearPasswordSalt?: string;
+  soundEnabled?: boolean;
+  autoBreakEnabled?: boolean;
+  breakDurationMinutes?: number;
 }
 
 export interface DiaryData {
@@ -89,6 +134,12 @@ export interface DiaryData {
   focusSessions: FocusSession[];
   dailyLogs: Record<string, DailyLog>;
   calendarEvents: CalendarEvent[];
+  habits?: HabitItem[];
+  habitLogs?: Record<string, string[]>; // dateKey -> habit ids completed
+  revisions?: RevisionItem[];
+  weeklyReviews?: Record<string, WeeklyReview>; // Monday YYYY-MM-DD -> review
+  goals?: GoalCountdown[];
+  distractions?: DistractionItem[];
   preferences: UserPreferences;
 }
 
@@ -115,11 +166,13 @@ export interface StreakStats {
 }
 
 export interface ActiveTimerState {
+  mode: 'focus' | 'break';
   status: 'idle' | 'running' | 'paused';
   durationMinutes: number;
   remainingSeconds: number;
   endTimestamp: number | null;
   startedAtIso: string | null;
   linkedTaskId?: string;
+  subject: string;
   sessionNote: string;
 }

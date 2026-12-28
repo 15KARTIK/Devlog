@@ -43,10 +43,11 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
   if (sessions.length > 0) {
     lines.push('## Focus Sessions', '');
     sessions.forEach((s) => {
+      const subjectPart = s.subject ? ` [${s.subject}]` : '';
       const taskPart = s.taskTitle ? ` — ${s.taskTitle}` : '';
       const notePart = s.note ? ` (${s.note})` : '';
       lines.push(
-        `- \`${s.startTime}–${s.endTime}\` **${s.durationMinutes}m**${taskPart}${notePart}`,
+        `- \`${s.startTime}–${s.endTime}\` **${s.durationMinutes}m**${subjectPart}${taskPart}${notePart}`,
       );
     });
     lines.push('');
@@ -113,10 +114,36 @@ export function generateFullDiaryMarkdown(data: DiaryData): string {
     return header.join('\n');
   }
 
+  const extras: string[] = [];
+  const goals = data.goals || [];
+  if (goals.length > 0) {
+    extras.push('## Goals & Exam Countdowns', '');
+    goals.forEach((g) => {
+      extras.push(
+        `- **${g.title}** — ${g.targetDate}${g.note ? ` (${g.note})` : ''}`,
+      );
+    });
+    extras.push('');
+  }
+
+  const reviews = Object.values(data.weeklyReviews || {}).sort((a, b) =>
+    b.weekStart.localeCompare(a.weekStart),
+  );
+  if (reviews.length > 0) {
+    extras.push('## Weekly Reviews', '');
+    reviews.forEach((r) => {
+      extras.push(`### Week of ${r.weekStart}`, '');
+      if (r.wentWell.trim()) extras.push(`- **What went well:** ${r.wentWell.trim()}`);
+      if (r.distracted.trim()) extras.push(`- **What distracted me:** ${r.distracted.trim()}`);
+      if (r.nextGoal.trim()) extras.push(`- **Next week’s #1 goal:** ${r.nextGoal.trim()}`);
+      extras.push('');
+    });
+  }
+
   const sections = sortedDates.map((dateKey) =>
     generateDayMarkdown(dateKey, data),
   );
-  return header.join('\n') + sections.join('\n');
+  return header.join('\n') + sections.join('\n') + (extras.length > 0 ? '\n' + extras.join('\n') : '');
 }
 
 export function generateFolderReadme(): string {

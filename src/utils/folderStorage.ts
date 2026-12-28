@@ -46,12 +46,21 @@ export function createEmptyDiaryData(): DiaryData {
     focusSessions: [],
     dailyLogs: {},
     calendarEvents: [],
+    habits: [],
+    habitLogs: {},
+    revisions: [],
+    weeklyReviews: {},
+    goals: [],
+    distractions: [],
     preferences: {
       theme: 'dark',
       defaultFocusDuration: 25,
       defaultDailyFocusGoalMinutes: 120,
       defaultDailySessionTarget: 4,
       hasSampleData: false,
+      soundEnabled: true,
+      autoBreakEnabled: true,
+      breakDurationMinutes: 5,
     },
   };
 }
@@ -74,6 +83,20 @@ export function loadFromLocalStorage(): DiaryData {
           : {},
       calendarEvents: Array.isArray(parsed.calendarEvents)
         ? parsed.calendarEvents
+        : [],
+      habits: Array.isArray(parsed.habits) ? parsed.habits : [],
+      habitLogs:
+        parsed.habitLogs && typeof parsed.habitLogs === 'object'
+          ? parsed.habitLogs
+          : {},
+      revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
+      weeklyReviews:
+        parsed.weeklyReviews && typeof parsed.weeklyReviews === 'object'
+          ? parsed.weeklyReviews
+          : {},
+      goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+      distractions: Array.isArray(parsed.distractions)
+        ? parsed.distractions
         : [],
       preferences: {
         ...defaults.preferences,

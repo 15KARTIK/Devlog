@@ -43,6 +43,16 @@ export function normalizeDiaryData(raw: Partial<DiaryData>): DiaryData {
     dailyLogs:
       raw.dailyLogs && typeof raw.dailyLogs === 'object' ? raw.dailyLogs : {},
     calendarEvents: Array.isArray(raw.calendarEvents) ? raw.calendarEvents : [],
+    habits: Array.isArray(raw.habits) ? raw.habits : [],
+    habitLogs:
+      raw.habitLogs && typeof raw.habitLogs === 'object' ? raw.habitLogs : {},
+    revisions: Array.isArray(raw.revisions) ? raw.revisions : [],
+    weeklyReviews:
+      raw.weeklyReviews && typeof raw.weeklyReviews === 'object'
+        ? raw.weeklyReviews
+        : {},
+    goals: Array.isArray(raw.goals) ? raw.goals : [],
+    distractions: Array.isArray(raw.distractions) ? raw.distractions : [],
     preferences: {
       ...defaults.preferences,
       ...(raw.preferences || {}),
@@ -192,12 +202,82 @@ export function mergeDiaryData(
   local.calendarEvents.forEach((e) => addEventIfNew(e, false));
   incoming.calendarEvents.forEach((e) => addEventIfNew(e, true));
 
+  // Merge habits by id
+  const habitMap = new Map<string, NonNullable<DiaryData['habits']>[number]>();
+  (local.habits || []).forEach((h) => habitMap.set(h.id, h));
+  (incoming.habits || []).forEach((h) => {
+    if (!habitMap.has(h.id)) habitMap.set(h.id, h);
+  });
+
+  // Merge habitLogs per dateKey as union
+  const mergedHabitLogs: Record<string, string[]> = {};
+  const allHabitDates = new Set<string>([
+    ...Object.keys(local.habitLogs || {}),
+    ...Object.keys(incoming.habitLogs || {}),
+  ]);
+  allHabitDates.forEach((dk) => {
+    const union = new Set<string>([
+      ...((local.habitLogs || {})[dk] || []),
+      ...((incoming.habitLogs || {})[dk] || []),
+    ]);
+    if (union.size > 0) mergedHabitLogs[dk] = Array.from(union);
+  });
+
+  // Merge revisions by id (prefer higher stage / later lastReviewedDate)
+  const revMap = new Map<string, NonNullable<DiaryData['revisions']>[number]>();
+  (local.revisions || []).forEach((r) => revMap.set(r.id, r));
+  (incoming.revisions || []).forEach((r) => {
+    const existing = revMap.get(r.id);
+    if (
+      !existing ||
+      r.stage > existing.stage ||
+      (r.lastReviewedDate || '') > (existing.lastReviewedDate || '')
+    ) {
+      revMap.set(r.id, r);
+    }
+  });
+
+  // Merge weeklyReviews by weekStart (keep newest updatedAt)
+  const mergedReviews: Record<
+    string,
+    NonNullable<DiaryData['weeklyReviews']>[string]
+  > = {...(local.weeklyReviews || {})};
+  Object.entries(incoming.weeklyReviews || {}).forEach(([wk, rev]) => {
+    const existing = mergedReviews[wk];
+    if (!existing || (rev.updatedAt || '') > (existing.updatedAt || '')) {
+      mergedReviews[wk] = rev;
+    }
+  });
+
+  // Merge goals by id
+  const goalMap = new Map<string, NonNullable<DiaryData['goals']>[number]>();
+  (local.goals || []).forEach((g) => goalMap.set(g.id, g));
+  (incoming.goals || []).forEach((g) => {
+    if (!goalMap.has(g.id)) goalMap.set(g.id, g);
+  });
+
+  // Merge distractions by id
+  const distMap = new Map<
+    string,
+    NonNullable<DiaryData['distractions']>[number]
+  >();
+  (local.distractions || []).forEach((d) => distMap.set(d.id, d));
+  (incoming.distractions || []).forEach((d) => {
+    if (!distMap.has(d.id)) distMap.set(d.id, d);
+  });
+
   const merged: DiaryData = {
     version: 1,
     tasks: mergedTasks,
     focusSessions: mergedSessions,
     dailyLogs: mergedLogs,
     calendarEvents: mergedEvents,
+    habits: Array.from(habitMap.values()),
+    habitLogs: mergedHabitLogs,
+    revisions: Array.from(revMap.values()),
+    weeklyReviews: mergedReviews,
+    goals: Array.from(goalMap.values()),
+    distractions: Array.from(distMap.values()),
     preferences: {
       ...local.preferences,
       hasSampleData:
@@ -216,11 +296,20 @@ export async function encodeCompactSyncCode(data: DiaryData): Promise<string> {
     focusSessions: data.focusSessions,
     dailyLogs: data.dailyLogs,
     calendarEvents: data.calendarEvents,
+    habits: data.habits || [],
+    habitLogs: data.habitLogs || {},
+    revisions: data.revisions || [],
+    weeklyReviews: data.weeklyReviews || {},
+    goals: data.goals || [],
+    distractions: data.distractions || [],
     preferences: {
       defaultFocusDuration: data.preferences.defaultFocusDuration,
       defaultDailyFocusGoalMinutes:
         data.preferences.defaultDailyFocusGoalMinutes,
       defaultDailySessionTarget: data.preferences.defaultDailySessionTarget,
+      soundEnabled: data.preferences.soundEnabled,
+      autoBreakEnabled: data.preferences.autoBreakEnabled,
+      breakDurationMinutes: data.preferences.breakDurationMinutes,
     },
   });
 

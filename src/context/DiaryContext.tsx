@@ -25,6 +25,7 @@ import {
   formatTimeHHMM,
   getDaySummary,
   getTodayKey,
+  toDateKey,
 } from '../utils/dateUtils';
 import {
   clearStoredFolderHandle,
@@ -112,6 +113,7 @@ interface DiaryContextValue {
     taskId?: string;
     note?: string;
   }) => void;
+  moveFocusSessionDate: (id: string, newDate: string) => void;
   deleteFocusSession: (id: string) => void;
 
   // Calendar Events & Offline .ics
@@ -545,14 +547,14 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       const startDate = startedAtIso
         ? new Date(startedAtIso)
         : new Date(endDate.getTime() - durationMinutes * 60000);
-      const todayKey = getTodayKey();
+      const sessionDateKey = toDateKey(startDate);
       const task = linkedTaskId
         ? dataRef.current.tasks.find((t) => t.id === linkedTaskId)
         : undefined;
 
       const session: FocusSession = {
         id: crypto.randomUUID(),
-        date: todayKey,
+        date: sessionDateKey,
         startTime: formatTimeHHMM(startDate),
         endTime: formatTimeHHMM(endDate),
         durationMinutes: Math.max(1, Math.round(durationMinutes)),
@@ -568,7 +570,9 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         focusSessions: [session, ...prev.focusSessions],
       }));
       pushToast(
-        `Logged ${session.durationMinutes}m focus session`,
+        sessionDateKey === getTodayKey()
+          ? `Logged ${session.durationMinutes}m focus session`
+          : `Logged ${session.durationMinutes}m focus session on ${sessionDateKey}`,
         'success',
       );
     },
@@ -727,6 +731,20 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         focusSessions: [session, ...prev.focusSessions],
       }));
       pushToast(`Added ${session.durationMinutes}m focus session`, 'success');
+    },
+    [pushToast],
+  );
+
+  const moveFocusSessionDate = useCallback(
+    (id: string, newDate: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+      setData((prev) => ({
+        ...prev,
+        focusSessions: prev.focusSessions.map((s) =>
+          s.id === id ? {...s, date: newDate} : s,
+        ),
+      }));
+      pushToast(`Moved focus session to ${newDate}`, 'success');
     },
     [pushToast],
   );
@@ -1105,6 +1123,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     resetTimer,
     finishAndLogTimer,
     addManualFocusSession,
+    moveFocusSessionDate,
     deleteFocusSession,
     addCalendarEvent,
     deleteCalendarEvent,

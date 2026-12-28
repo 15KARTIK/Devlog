@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {
+  ArrowLeft,
   CalendarDays,
   Check,
   FileDown,
@@ -8,7 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
-import {formatHumanDate, formatMinutes, getTodayKey} from '../utils/dateUtils';
+import {
+  addDays,
+  formatHumanDate,
+  formatMinutes,
+  getTodayKey,
+} from '../utils/dateUtils';
 
 interface DailyLogPanelProps {
   dateKey: string;
@@ -26,6 +32,7 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
     deleteDidTodayItem,
     updateDayNotes,
     updateDayFocusGoal,
+    moveFocusSessionDate,
     deleteFocusSession,
     exportDayMarkdown,
     setActiveView,
@@ -286,14 +293,28 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                     <p className="mt-0.5 text-muted">{s.note}</p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => deleteFocusSession(s.id)}
-                  className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                  aria-label="Delete focus session"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      moveFocusSessionDate(s.id, addDays(s.date, -1))
+                    }
+                    className="rounded p-1 text-faint hover:text-accent"
+                    title="Move to previous day"
+                    aria-label="Move focus session to previous day"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteFocusSession(s.id)}
+                    className="rounded p-1 text-faint hover:text-danger"
+                    title="Delete session"
+                    aria-label="Delete focus session"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

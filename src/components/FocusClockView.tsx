@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {
+  ArrowLeft,
   Check,
   Pause,
   Play,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import {
+  addDays,
   formatClock,
   formatMinutes,
   getTodayKey,
@@ -28,6 +30,7 @@ export const FocusClockView: React.FC = () => {
     resetTimer,
     finishAndLogTimer,
     addManualFocusSession,
+    moveFocusSessionDate,
     deleteFocusSession,
     getSummaryForDate,
     updateDayFocusGoal,
@@ -45,6 +48,7 @@ export const FocusClockView: React.FC = () => {
     String(timer.durationMinutes),
   );
   const [manualMinutes, setManualMinutes] = useState('30');
+  const [manualDate, setManualDate] = useState(today);
   const [manualNote, setManualNote] = useState('');
   const [goalInput, setGoalInput] = useState(String(summary.focusGoalMinutes));
   const [editingGoal, setEditingGoal] = useState(false);
@@ -73,7 +77,7 @@ export const FocusClockView: React.FC = () => {
     const num = Number(manualMinutes);
     if (!Number.isFinite(num) || num < 1) return;
     addManualFocusSession({
-      date: today,
+      date: manualDate || today,
       durationMinutes: num,
       taskId: timer.linkedTaskId,
       note: manualNote,
@@ -357,17 +361,24 @@ export const FocusClockView: React.FC = () => {
               Add an offline focus block you already finished.
             </p>
             <form onSubmit={handleManualLog} className="mt-3 space-y-2.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="number"
                   min={1}
                   max={480}
                   value={manualMinutes}
                   onChange={(e) => setManualMinutes(e.target.value)}
-                  className="w-24 rounded-md border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
+                  className="w-20 rounded-md border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
                   aria-label="Session duration in minutes"
                 />
-                <span className="text-xs text-muted">minutes</span>
+                <span className="text-xs text-muted">min</span>
+                <input
+                  type="date"
+                  value={manualDate}
+                  onChange={(e) => setManualDate(e.target.value)}
+                  className="ml-auto rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                  aria-label="Session date"
+                />
               </div>
               <input
                 type="text"
@@ -424,14 +435,28 @@ export const FocusClockView: React.FC = () => {
                       )}
                       {s.note && <p className="mt-0.5 text-muted">{s.note}</p>}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteFocusSession(s.id)}
-                      className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                      aria-label="Delete session"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          moveFocusSessionDate(s.id, addDays(s.date, -1))
+                        }
+                        className="rounded p-1 text-faint hover:text-accent"
+                        title="Move to previous day"
+                        aria-label="Move session to previous day"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteFocusSession(s.id)}
+                        className="rounded p-1 text-faint hover:text-danger"
+                        title="Delete session"
+                        aria-label="Delete session"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

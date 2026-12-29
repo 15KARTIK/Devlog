@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  Lock,
   Play,
   Plus,
   Star,
@@ -18,8 +19,10 @@ import {useDiary} from '../context/DiaryContext';
 import type {Task, TaskListView as TaskListViewType} from '../types';
 import {
   addDays,
+  EDIT_LOCK_DAYS,
   formatHumanDate,
   getTodayKey,
+  isDateLocked,
   parseDateKey,
 } from '../utils/dateUtils';
 import {
@@ -112,6 +115,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   const hasDeadlines = listType === 'important' || listType === 'planned';
   const isMyDay = listType === 'my-day';
   const isViewingToday = selectedDate === today;
+  const isLockedDay = isMyDay && isDateLocked(selectedDate);
   const activeDayLabel = isViewingToday
     ? `Today · ${formatHumanDate(selectedDate, false)}`
     : selectedDate === yesterday
@@ -151,6 +155,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLockedDay) return;
     const title = newTitle.trim();
     if (!title) return;
 
@@ -337,6 +342,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
             </div>
           )}
 
+          {/* Locked 30-Day Archive Notice (My Day) */}
+          {isLockedDay && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber/35 bg-amber/10 px-3.5 py-2 text-xs text-amber">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Locked archive — days older than {EDIT_LOCK_DAYS} days are
+                read-only and cannot be changed.
+              </span>
+            </div>
+          )}
+
           {/* Upcoming Goal Countdown Strip (My Day - only when goals exist) */}
           {isMyDay && upcomingGoals.length > 0 && (
             <button
@@ -364,54 +380,56 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           )}
 
           {/* Quick Add Task Bar */}
-          <form
-            onSubmit={handleQuickAdd}
-            className="space-y-2 rounded-lg border border-line bg-surface p-2.5"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <Plus className="ml-1 h-4 w-4 shrink-0 text-muted" />
-              <input
-                type="text"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={
-                  isMyDay
-                    ? isViewingToday
-                      ? 'Add to Today...'
-                      : `Add task for ${formatHumanDate(selectedDate, false)}...`
-                    : `Add to ${meta.title}...`
-                }
-                className="min-w-[180px] flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-faint focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!newTitle.trim()}
-                className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                Add
-              </button>
-            </div>
-
-            {hasDeadlines && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-                <CalendarClock className="ml-1 h-3.5 w-3.5 shrink-0 text-amber" />
-                <input
-                  type="date"
-                  value={newDueDate}
-                  onChange={(e) => setNewDueDate(e.target.value)}
-                  className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none"
-                  aria-label="Deadline date"
-                />
+          {!isLockedDay && (
+            <form
+              onSubmit={handleQuickAdd}
+              className="space-y-2 rounded-lg border border-line bg-surface p-2.5"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Plus className="ml-1 h-4 w-4 shrink-0 text-muted" />
                 <input
                   type="text"
-                  value={newDeadlineNote}
-                  onChange={(e) => setNewDeadlineNote(e.target.value)}
-                  placeholder="Deadline note (e.g., Submit before 6 PM)"
-                  className="min-w-[180px] flex-1 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder={
+                    isMyDay
+                      ? isViewingToday
+                        ? 'Add to Today...'
+                        : `Add task for ${formatHumanDate(selectedDate, false)}...`
+                      : `Add to ${meta.title}...`
+                  }
+                  className="min-w-[180px] flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-faint focus:outline-none"
                 />
+                <button
+                  type="submit"
+                  disabled={!newTitle.trim()}
+                  className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  Add
+                </button>
               </div>
-            )}
-          </form>
+
+              {hasDeadlines && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                  <CalendarClock className="ml-1 h-3.5 w-3.5 shrink-0 text-amber" />
+                  <input
+                    type="date"
+                    value={newDueDate}
+                    onChange={(e) => setNewDueDate(e.target.value)}
+                    className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                    aria-label="Deadline date"
+                  />
+                  <input
+                    type="text"
+                    value={newDeadlineNote}
+                    onChange={(e) => setNewDeadlineNote(e.target.value)}
+                    placeholder="Deadline note (e.g., Submit before 6 PM)"
+                    className="min-w-[180px] flex-1 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  />
+                </div>
+              )}
+            </form>
+          )}
 
           {/* Task Rows */}
           {filteredTasks.length === 0 ? (
@@ -456,16 +474,19 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                   >
                     <button
                       type="button"
+                      disabled={isLockedDay}
                       onClick={() => toggleTaskComplete(task.id)}
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         task.completed
                           ? 'border-heat-3 bg-heat-3 text-white'
                           : 'border-faint hover:border-accent'
                       }`}
                       aria-label={
-                        task.completed
-                          ? `Mark "${task.title}" incomplete`
-                          : `Complete "${task.title}"`
+                        isLockedDay
+                          ? 'Locked (over 30 days old)'
+                          : task.completed
+                            ? `Mark "${task.title}" incomplete`
+                            : `Complete "${task.title}"`
                       }
                     >
                       {task.completed && <Check className="h-3 w-3" />}
@@ -528,7 +549,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      {isMyDay && !task.completed && selectedDate < today && (
+                      {isMyDay &&
+                        !isLockedDay &&
+                        !task.completed &&
+                        selectedDate < today && (
                         <button
                           type="button"
                           onClick={() => {
@@ -542,7 +566,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                           <ArrowRight className="h-3 w-3" />
                         </button>
                       )}
-                      {!task.completed && (
+                      {!task.completed && !isLockedDay && (
                         <button
                           type="button"
                           onClick={() => handleStartFocusOnTask(task.id)}
@@ -576,6 +600,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 <div className="min-w-0 flex-1">
                   <input
                     type="text"
+                    readOnly={isLockedDay}
                     value={selectedTask.title}
                     onChange={(e) =>
                       updateTask(selectedTask.id, {title: e.target.value})
@@ -585,9 +610,11 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                   />
                   <p className="mt-0.5 font-mono text-[11px] text-faint">
                     Section: {getListLabel(getTaskListScope(selectedTask))}
-                    {getTaskListScope(selectedTask) === 'important'
-                      ? ' (also shown in Assigned to me)'
-                      : ' (isolated to this section)'}
+                    {isLockedDay
+                      ? ' · Read-only (30d+ locked)'
+                      : getTaskListScope(selectedTask) === 'important'
+                        ? ' (also shown in Assigned to me)'
+                        : ' (isolated to this section)'}
                   </p>
                 </div>
                 <button
@@ -610,6 +637,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                       </label>
                       <input
                         type="date"
+                        disabled={isLockedDay}
                         value={getTaskMyDayDate(selectedTask)}
                         onChange={(e) => {
                           if (e.target.value) {
@@ -619,7 +647,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                             setSelectedDate(e.target.value);
                           }
                         }}
-                        className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                        className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </div>
                   )}
@@ -706,37 +734,40 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                   <label className="mb-1 block text-xs text-muted">Notes</label>
                   <textarea
                     rows={5}
+                    readOnly={isLockedDay}
                     value={selectedTask.notes}
                     onChange={(e) =>
                       updateTask(selectedTask.id, {notes: e.target.value})
                     }
                     placeholder="Add context, links, or next steps..."
-                    className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                    className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
                   />
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-                <button
-                  type="button"
-                  onClick={() => handleStartFocusOnTask(selectedTask.id)}
-                  className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover whitespace-nowrap"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>Start Focus Session</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    deleteTask(selectedTask.id);
-                    setSelectedTaskId(null);
-                  }}
-                  className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-danger hover:bg-canvas whitespace-nowrap"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete Task</span>
-                </button>
-              </div>
+              {!isLockedDay && (
+                <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                  <button
+                    type="button"
+                    onClick={() => handleStartFocusOnTask(selectedTask.id)}
+                    className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover whitespace-nowrap"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    <span>Start Focus Session</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteTask(selectedTask.id);
+                      setSelectedTaskId(null);
+                    }}
+                    className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-danger hover:bg-canvas whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Task</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -748,13 +779,22 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
             <section className="rounded-lg border border-line bg-surface p-5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-ink">
-                    Daily Habits
+                  <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                    <span>Daily Habits</span>
+                    {isLockedDay && (
+                      <Lock
+                        className="h-3 w-3 text-amber"
+                        aria-label="Locked (over 30 days old)"
+                      />
+                    )}
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted">
                     <span className="text-heat-3">✓ Maintained</span>
                     <span className="mx-1.5 text-faint">·</span>
                     <span className="text-danger">✕ Slipped</span>
+                    {isLockedDay && (
+                      <span className="ml-1.5 text-amber">· Read-only</span>
+                    )}
                   </p>
                 </div>
                 {habits.length > 0 && (
@@ -779,13 +819,18 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
                           <button
                             type="button"
+                            disabled={isLockedDay}
                             onClick={() => toggleHabitForDate(h.id, selectedDate)}
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                               done
                                 ? 'border-heat-3 bg-heat-3 text-white'
                                 : 'border-faint hover:border-heat-3'
                             }`}
-                            title="Maintained / Good (e.g., did not slip)"
+                            title={
+                              isLockedDay
+                                ? 'Locked (over 30 days old)'
+                                : 'Maintained / Good (e.g., did not slip)'
+                            }
                             aria-label={`Mark ${h.name} as maintained`}
                             aria-pressed={done}
                           >
@@ -812,26 +857,33 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                           )}
                           <button
                             type="button"
+                            disabled={isLockedDay}
                             onClick={() => toggleHabitSlipForDate(h.id, selectedDate)}
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                               slipped
                                 ? 'border-danger bg-danger text-white'
                                 : 'border-faint hover:border-danger'
                             }`}
-                            title="Slipped / Did this bad habit today"
+                            title={
+                              isLockedDay
+                                ? 'Locked (over 30 days old)'
+                                : 'Slipped / Did this bad habit today'
+                            }
                             aria-label={`Mark ${h.name} as slipped`}
                             aria-pressed={slipped}
                           >
                             {slipped && <X className="h-3 w-3" />}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteHabit(h.id)}
-                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                            aria-label={`Remove habit ${h.name}`}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          {!isLockedDay && (
+                            <button
+                              type="button"
+                              onClick={() => deleteHabit(h.id)}
+                              className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                              aria-label={`Remove habit ${h.name}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       </li>
                     );

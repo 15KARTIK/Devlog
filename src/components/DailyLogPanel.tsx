@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Check,
   FileDown,
+  Lock,
   Play,
   Plus,
   Trash2,
@@ -11,9 +12,11 @@ import {
 import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
+  EDIT_LOCK_DAYS,
   formatHumanDate,
   formatMinutes,
   getTodayKey,
+  isDateLocked,
 } from '../utils/dateUtils';
 
 interface DailyLogPanelProps {
@@ -49,10 +52,11 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
   );
   const events = data.calendarEvents.filter((e) => e.date === dateKey);
   const isToday = dateKey === getTodayKey();
+  const isLocked = isDateLocked(dateKey);
 
   const handleAddDid = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!didInput.trim()) return;
+    if (isLocked || !didInput.trim()) return;
     addDidTodayItem(dateKey, didInput);
     setDidInput('');
   };
@@ -71,11 +75,19 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
       {/* Header & Focus-Based Productivity Score */}
       <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">
-            {isToday ? 'Today’s Log' : formatHumanDate(dateKey)}
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+            <span>{isToday ? 'Today’s Log' : formatHumanDate(dateKey)}</span>
+            {isLocked && (
+              <span className="inline-flex items-center gap-1 rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                <Lock className="h-2.5 w-2.5" />
+                Locked ({EDIT_LOCK_DAYS}d+)
+              </span>
+            )}
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            Score updates from completed focus minutes vs. your daily target.
+            {isLocked
+              ? `Read-only archive (over ${EDIT_LOCK_DAYS} days old).`
+              : 'Score updates from completed focus minutes vs. your daily target.'}
           </p>
         </div>
         <button
@@ -98,7 +110,12 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
             <span className="font-mono text-xs text-faint">/ 100 score</span>
           </div>
 
-          {!editingGoal ? (
+          {isLocked ? (
+            <span className="font-mono text-xs tabular-nums text-muted whitespace-nowrap">
+              {formatMinutes(summary.focusMinutes)} /{' '}
+              {formatMinutes(summary.focusGoalMinutes)} goal
+            </span>
+          ) : !editingGoal ? (
             <button
               type="button"
               onClick={() => {
@@ -171,23 +188,25 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
           </span>
         </div>
 
-        <form onSubmit={handleAddDid} className="flex items-center gap-2">
-          <input
-            type="text"
-            value={didInput}
-            onChange={(e) => setDidInput(e.target.value)}
-            placeholder="Record an accomplishment..."
-            className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!didInput.trim()}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
-            aria-label="Add daily accomplishment"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </form>
+        {!isLocked && (
+          <form onSubmit={handleAddDid} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={didInput}
+              onChange={(e) => setDidInput(e.target.value)}
+              placeholder="Record an accomplishment..."
+              className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!didInput.trim()}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
+              aria-label="Add daily accomplishment"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </form>
+        )}
 
         {log && log.didToday.length > 0 ? (
           <ul className="mt-3 divide-y divide-line">
@@ -202,14 +221,16 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                   </span>
                   <span className="text-ink">{item.text}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => deleteDidTodayItem(dateKey, item.id)}
-                  className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                  aria-label="Remove entry"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {!isLocked && (
+                  <button
+                    type="button"
+                    onClick={() => deleteDidTodayItem(dateKey, item.id)}
+                    className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                    aria-label="Remove entry"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -258,10 +279,15 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
         <textarea
           id={`notes-${dateKey}`}
           rows={compact ? 4 : 5}
+          readOnly={isLocked}
           value={log?.notes || ''}
           onChange={(e) => updateDayNotes(dateKey, e.target.value)}
-          placeholder="Write reflections, blockers, ideas, or Markdown notes..."
-          className="w-full resize-y rounded-md border border-line bg-canvas p-3 font-sans text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+          placeholder={
+            isLocked
+              ? 'No notes recorded for this locked day.'
+              : 'Write reflections, blockers, ideas, or Markdown notes...'
+          }
+          className="w-full resize-y rounded-md border border-line bg-canvas p-3 font-sans text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
         />
       </div>
 
@@ -298,28 +324,32 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                     <p className="mt-0.5 text-muted">{s.note}</p>
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      moveFocusSessionDate(s.id, addDays(s.date, -1))
-                    }
-                    className="rounded p-1 text-faint hover:text-accent"
-                    title="Move to previous day"
-                    aria-label="Move focus session to previous day"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteFocusSession(s.id)}
-                    className="rounded p-1 text-faint hover:text-danger"
-                    title="Delete session"
-                    aria-label="Delete focus session"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                {!isLocked && (
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    {!isDateLocked(addDays(s.date, -1)) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          moveFocusSessionDate(s.id, addDays(s.date, -1))
+                        }
+                        className="rounded p-1 text-faint hover:text-accent"
+                        title="Move to previous day"
+                        aria-label="Move focus session to previous day"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteFocusSession(s.id)}
+                      className="rounded p-1 text-faint hover:text-danger"
+                      title="Delete session"
+                      aria-label="Delete focus session"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

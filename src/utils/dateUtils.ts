@@ -31,6 +31,33 @@ export function addDays(dateKey: string, delta: number): string {
   return toDateKey(d);
 }
 
+export const EDIT_LOCK_DAYS = 30;
+
+export function getDaysAgo(
+  dateKey: string,
+  todayKey = getTodayKey(),
+): number {
+  const target = parseDateKey(dateKey);
+  const today = parseDateKey(todayKey);
+  target.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
+  return Math.round(
+    (today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24),
+  );
+}
+
+export function isDateLocked(
+  dateKey: string,
+  todayKey = getTodayKey(),
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+  return getDaysAgo(dateKey, todayKey) > EDIT_LOCK_DAYS;
+}
+
+export function getEarliestEditableDateKey(todayKey = getTodayKey()): string {
+  return addDays(todayKey, -EDIT_LOCK_DAYS);
+}
+
 export function formatTimeHHMM(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }

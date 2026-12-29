@@ -15,9 +15,12 @@ import {
 import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
+  EDIT_LOCK_DAYS,
   formatClock,
   formatMinutes,
+  getEarliestEditableDateKey,
   getTodayKey,
+  isDateLocked,
 } from '../utils/dateUtils';
 import {playChime} from '../utils/sound';
 
@@ -124,6 +127,7 @@ export const FocusClockView: React.FC = () => {
     e.preventDefault();
     const num = Number(manualMinutes);
     if (!Number.isFinite(num) || num < 1) return;
+    if (isDateLocked(manualDate || today)) return;
     addManualFocusSession({
       date: manualDate || today,
       durationMinutes: num,
@@ -689,12 +693,18 @@ export const FocusClockView: React.FC = () => {
                 <span className="text-xs text-muted">min</span>
                 <input
                   type="date"
+                  min={getEarliestEditableDateKey(today)}
                   value={manualDate}
                   onChange={(e) => setManualDate(e.target.value)}
                   className="ml-auto rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
                   aria-label="Session date"
                 />
               </div>
+              {isDateLocked(manualDate || today) && (
+                <p className="text-[11px] text-amber">
+                  Locked: dates over {EDIT_LOCK_DAYS} days old cannot be edited.
+                </p>
+              )}
               <input
                 type="text"
                 list="subject-suggestions"
@@ -712,7 +722,8 @@ export const FocusClockView: React.FC = () => {
               />
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-canvas py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-hover"
+                disabled={isDateLocked(manualDate || today)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-canvas py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Session</span>

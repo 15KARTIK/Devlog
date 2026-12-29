@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Lock,
   Plus,
   Target,
   Trash2,
@@ -12,9 +13,11 @@ import {
 import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
+  EDIT_LOCK_DAYS,
   formatHumanDate,
   formatMinutes,
   getTodayKey,
+  isDateLocked,
   parseDateKey,
   toDateKey,
 } from '../utils/dateUtils';
@@ -28,6 +31,45 @@ function getMondayKey(dateKey: string): string {
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
   return toDateKey(d);
+}
+
+function formatGoalCountdown(targetDateKey: string, nowMs: number): {
+  isPastDay: boolean;
+  isStartedToday: boolean;
+  daysLeft: number;
+  timerText: string;
+} {
+  const targetStart = parseDateKey(targetDateKey);
+  targetStart.setHours(0, 0, 0, 0);
+  const diffMs = targetStart.getTime() - nowMs;
+
+  if (diffMs <= 0) {
+    const todayStart = parseDateKey(getTodayKey());
+    todayStart.setHours(0, 0, 0, 0);
+    const dayDiff = Math.round(
+      (targetStart.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    return {
+      isPastDay: dayDiff < 0,
+      isStartedToday: dayDiff === 0,
+      daysLeft: dayDiff,
+      timerText: dayDiff === 0 ? 'Today' : `${Math.abs(dayDiff)}d ago`,
+    };
+  }
+
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const hhmmss = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+  return {
+    isPastDay: false,
+    isStartedToday: false,
+    daysLeft: Math.ceil(diffMs / (1000 * 60 * 60 * 24)),
+    timerText: days > 0 ? `${days}d ${hhmmss}` : hhmmss,
+  };
 }
 
 export const StudyHubView: React.FC = () => {
@@ -73,6 +115,7 @@ export const StudyHubView: React.FC = () => {
   }, [weekStart, data.weeklyReviews]);
 
   const weekEnd = addDays(weekStart, 6);
+  const isWeekLocked = isDateLocked(weekEnd);
   const weekStats = useMemo(() => {
     const sessions = data.focusSessions.filter(
       (s) => s.completed && s.date >= weekStart && s.date <= weekEnd,
@@ -123,18 +166,23 @@ export const StudyHubView: React.FC = () => {
     [revisions],
   );
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const rawGoals = data.goals || [];
+
+  useEffect(() => {
+    if (rawGoals.length === 0) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [rawGoals.length]);
+
   const goals = useMemo(() => {
-    const todayDate = parseDateKey(today);
-    return (data.goals || [])
-      .map((g) => {
-        const daysLeft = Math.round(
-          (parseDateKey(g.targetDate).getTime() - todayDate.getTime()) /
-            (1000 * 60 * 60 * 24),
-        );
-        return {...g, daysLeft};
-      })
+    return rawGoals
+      .map((g) => ({
+        ...g,
+        countdown: formatGoalCountdown(g.targetDate, nowMs),
+      }))
       .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
-  }, [data.goals, today]);
+  }, [rawGoals, nowMs]);
 
   const handleAddRevision = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,6 +208,7 @@ export const StudyHubView: React.FC = () => {
 
   const handleSaveReview = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isWeekLocked) return;
     saveWeeklyReview({weekStart, wentWell, distracted, nextGoal});
     setReviewSavedHint(true);
     window.setTimeout(() => setReviewSavedHint(false), 2000);
@@ -415,25 +464,25 @@ export const StudyHubView: React.FC = () => {
                   <div className="flex shrink-0 items-center gap-3">
                     <div className="text-right">
                       <span
-                        className={`block font-mono text-lg font-semibold leading-none tabular-nums ${
-                          g.daysLeft < 0
+                        className={`block font-mono text-base font-semibold leading-none tabular-nums whitespace-nowrap ${
+                          g.countdown.isPastDay
                             ? 'text-faint'
-                            : g.daysLeft <= 3
-                              ? 'text-danger'
-                              : g.daysLeft <= 10
-                                ? 'text-amber'
-                                : 'text-heat-3'
+                            : g.countdown.isStartedToday
+                              ? 'text-heat-3'
+                              : g.countdown.daysLeft <= 3
+                                ? 'text-danger'
+                                : g.countdown.daysLeft <= 10
+                                  ? 'text-amber'
+                                  : 'text-heat-3'
                         }`}
                       >
-                        {g.daysLeft < 0
-                          ? `${Math.abs(g.daysLeft)}d ago`
-                          : g.daysLeft === 0
-                            ? 'Today'
-                            : `${g.daysLeft}d`}
+                        {g.countdown.timerText}
                       </span>
-                      {g.daysLeft > 0 && (
-                        <span className="font-mono text-[10px] text-faint">
-                          left
+                      {!g.countdown.isPastDay && (
+                        <span className="mt-1 block font-mono text-[10px] text-faint whitespace-nowrap">
+                          {g.countdown.isStartedToday
+                            ? 'started 12:00 AM'
+                            : 'until 12:00 AM'}
                         </span>
                       )}
                     </div>
@@ -457,9 +506,19 @@ export const StudyHubView: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div>
-            <h2 className="text-sm font-semibold text-ink">Weekly Review</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <span>Weekly Review</span>
+              {isWeekLocked && (
+                <span className="inline-flex items-center gap-1 rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                  <Lock className="h-2.5 w-2.5" />
+                  Locked ({EDIT_LOCK_DAYS}d+)
+                </span>
+              )}
+            </h2>
             <p className="mt-0.5 text-xs text-muted">
-              A simple reflection saved to your local diary each week.
+              {isWeekLocked
+                ? `Read-only archive — this week ended over ${EDIT_LOCK_DAYS} days ago.`
+                : 'A simple reflection saved to your local diary each week.'}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -620,11 +679,11 @@ export const StudyHubView: React.FC = () => {
                         {weekDays.map((dk) => {
                           const done = (logs[dk] || []).includes(h.id);
                           const slipped = (slips[dk] || []).includes(h.id);
+                          const cellLocked = isDateLocked(dk);
                           const handleCycle = () => {
+                            if (cellLocked) return;
                             if (!done && !slipped) {
                               toggleHabitForDate(h.id, dk);
-                            } else if (done) {
-                              toggleHabitSlipForDate(h.id, dk);
                             } else {
                               toggleHabitSlipForDate(h.id, dk);
                             }
@@ -633,22 +692,31 @@ export const StudyHubView: React.FC = () => {
                             <td key={dk} className="py-2 text-center">
                               <button
                                 type="button"
+                                disabled={cellLocked}
                                 onClick={handleCycle}
-                                className={`mx-auto flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                                className={`mx-auto flex h-5 w-5 items-center justify-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                                   done
                                     ? 'border-heat-3 bg-heat-3 text-white'
                                     : slipped
                                       ? 'border-danger bg-danger text-white'
                                       : 'border-line bg-surface hover:border-accent'
                                 }`}
-                                title={`${h.name} on ${formatHumanDate(dk, false)} — ${
-                                  done
-                                    ? 'Maintained (click to mark slipped)'
-                                    : slipped
-                                      ? 'Slipped (click to clear)'
-                                      : 'Empty (click to mark maintained)'
-                                }`}
-                                aria-label={`Cycle ${h.name} on ${dk}`}
+                                title={
+                                  cellLocked
+                                    ? `${h.name} on ${formatHumanDate(dk, false)} — Locked (over ${EDIT_LOCK_DAYS} days old)`
+                                    : `${h.name} on ${formatHumanDate(dk, false)} — ${
+                                        done
+                                          ? 'Maintained (click to mark slipped)'
+                                          : slipped
+                                            ? 'Slipped (click to clear)'
+                                            : 'Empty (click to mark maintained)'
+                                      }`
+                                }
+                                aria-label={
+                                  cellLocked
+                                    ? `${h.name} on ${dk} locked`
+                                    : `Cycle ${h.name} on ${dk}`
+                                }
                               >
                                 {done && <Check className="h-3 w-3" />}
                                 {slipped && <X className="h-3 w-3" />}
@@ -678,10 +746,11 @@ export const StudyHubView: React.FC = () => {
             </label>
             <textarea
               rows={4}
+              readOnly={isWeekLocked}
               value={wentWell}
               onChange={(e) => setWentWell(e.target.value)}
               placeholder="Wins, consistency, topics mastered..."
-              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
             />
           </div>
           <div>
@@ -690,10 +759,11 @@ export const StudyHubView: React.FC = () => {
             </label>
             <textarea
               rows={4}
+              readOnly={isWeekLocked}
               value={distracted}
               onChange={(e) => setDistracted(e.target.value)}
               placeholder="Phone, late sleep, unclear goals..."
-              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
             />
           </div>
           <div>
@@ -702,10 +772,11 @@ export const StudyHubView: React.FC = () => {
             </label>
             <textarea
               rows={4}
+              readOnly={isWeekLocked}
               value={nextGoal}
               onChange={(e) => setNextGoal(e.target.value)}
               placeholder="One clear focus for next week..."
-              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
             />
           </div>
 
@@ -713,12 +784,19 @@ export const StudyHubView: React.FC = () => {
             {reviewSavedHint && (
               <span className="text-xs text-heat-3">Saved locally</span>
             )}
-            <button
-              type="submit"
-              className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover"
-            >
-              Save Weekly Review
-            </button>
+            {isWeekLocked ? (
+              <span className="flex items-center gap-1.5 text-xs text-amber">
+                <Lock className="h-3.5 w-3.5" />
+                Locked (over {EDIT_LOCK_DAYS} days old)
+              </span>
+            ) : (
+              <button
+                type="submit"
+                className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover"
+              >
+                Save Weekly Review
+              </button>
+            )}
           </div>
         </form>
       </section>

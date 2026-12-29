@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileDown,
+  Lock,
   Plus,
   Trash2,
   X,
@@ -12,9 +13,11 @@ import {
 import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
+  EDIT_LOCK_DAYS,
   formatLongDate,
   formatMinutes,
   getTodayKey,
+  isDateLocked,
 } from '../utils/dateUtils';
 import {
   getCompletedTaskDateKey,
@@ -75,10 +78,11 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
     return t.dueDate === dateKey;
   });
   const isToday = dateKey === getTodayKey();
+  const isLocked = isDateLocked(dateKey);
 
   const handleAddDid = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!didInput.trim()) return;
+    if (isLocked || !didInput.trim()) return;
     addDidTodayItem(dateKey, didInput);
     setDidInput('');
   };
@@ -126,9 +130,15 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
             <div className="ml-1 min-w-0">
               <h2
                 id="day-detail-title"
-                className="truncate text-base font-semibold text-ink"
+                className="flex items-center gap-2 truncate text-base font-semibold text-ink"
               >
-                {formatLongDate(dateKey)}
+                <span className="truncate">{formatLongDate(dateKey)}</span>
+                {isLocked && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                    <Lock className="h-2.5 w-2.5" />
+                    Locked ({EDIT_LOCK_DAYS}d+)
+                  </span>
+                )}
               </h2>
               <p className="font-mono text-xs tabular-nums text-muted">
                 {isToday ? 'Today · ' : ''}
@@ -159,6 +169,16 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
 
         {/* Scrollable Complete Day Content */}
         <div className="flex-1 overflow-y-auto p-5">
+          {isLocked && (
+            <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber/35 bg-amber/10 px-3.5 py-2 text-xs text-amber">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Locked archive — this day is over {EDIT_LOCK_DAYS} days old and
+                cannot be edited.
+              </span>
+            </div>
+          )}
+
           {/* Focus-based Productivity Score Strip */}
           <div className="mb-6 rounded-lg border border-line bg-surface p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -171,7 +191,12 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                 </span>
               </div>
 
-              {!editingGoal ? (
+              {isLocked ? (
+                <span className="font-mono text-xs tabular-nums text-muted">
+                  {formatMinutes(summary.focusMinutes)} /{' '}
+                  {formatMinutes(summary.focusGoalMinutes)} focus goal
+                </span>
+              ) : !editingGoal ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -252,23 +277,25 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                   </span>
                 </div>
 
-                <form onSubmit={handleAddDid} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={didInput}
-                    onChange={(e) => setDidInput(e.target.value)}
-                    placeholder="Add something you accomplished..."
-                    className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!didInput.trim()}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover disabled:opacity-40"
-                    aria-label="Add accomplishment"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </form>
+                {!isLocked && (
+                  <form onSubmit={handleAddDid} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={didInput}
+                      onChange={(e) => setDidInput(e.target.value)}
+                      placeholder="Add something you accomplished..."
+                      className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!didInput.trim()}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink hover:bg-surface-hover disabled:opacity-40"
+                      aria-label="Add accomplishment"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </form>
+                )}
 
                 {log && log.didToday.length > 0 ? (
                   <ul className="mt-3 divide-y divide-line">
@@ -283,14 +310,16 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                           </span>
                           <span className="text-ink">{item.text}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteDidTodayItem(dateKey, item.id)}
-                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                          aria-label="Remove entry"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => deleteDidTodayItem(dateKey, item.id)}
+                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                            aria-label="Remove entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -311,10 +340,15 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                 <textarea
                   id={`day-modal-notes-${dateKey}`}
                   rows={6}
+                  readOnly={isLocked}
                   value={log?.notes || ''}
                   onChange={(e) => updateDayNotes(dateKey, e.target.value)}
-                  placeholder="Write reflections, blockers, ideas, or Markdown notes for this day..."
-                  className="w-full resize-y rounded-md border border-line bg-canvas p-3 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  placeholder={
+                    isLocked
+                      ? 'No notes recorded for this locked day.'
+                      : 'Write reflections, blockers, ideas, or Markdown notes for this day...'
+                  }
+                  className="w-full resize-y rounded-md border border-line bg-canvas p-3 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
                 />
               </section>
             </div>
@@ -360,14 +394,16 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                             <p className="mt-0.5 text-muted">{s.note}</p>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteFocusSession(s.id)}
-                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                          aria-label="Delete session"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => deleteFocusSession(s.id)}
+                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                            aria-label="Delete session"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -397,9 +433,14 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                       >
                         <button
                           type="button"
+                          disabled={isLocked}
                           onClick={() => toggleTaskComplete(t.id)}
-                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-heat-3 bg-heat-3 text-white"
-                          aria-label={`Mark "${t.title}" incomplete`}
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-heat-3 bg-heat-3 text-white disabled:cursor-not-allowed disabled:opacity-60"
+                          aria-label={
+                            isLocked
+                              ? 'Locked (over 30 days old)'
+                              : `Mark "${t.title}" incomplete`
+                          }
                         >
                           <Check className="h-2.5 w-2.5" />
                         </button>
@@ -415,9 +456,14 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                       >
                         <button
                           type="button"
+                          disabled={isLocked}
                           onClick={() => toggleTaskComplete(t.id)}
-                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-faint hover:border-accent"
-                          aria-label={`Complete "${t.title}"`}
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-faint hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+                          aria-label={
+                            isLocked
+                              ? 'Locked (over 30 days old)'
+                              : `Complete "${t.title}"`
+                          }
                         />
                         <span className="min-w-0 flex-1 truncate text-ink">
                           {t.title}
@@ -470,14 +516,16 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                             </p>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteCalendarEvent(ev.id)}
-                          className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                          aria-label={`Delete event ${ev.title}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => deleteCalendarEvent(ev.id)}
+                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                            aria-label={`Delete event ${ev.title}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>

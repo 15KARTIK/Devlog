@@ -28,9 +28,11 @@ import {
   addDays,
   buildDaySummaryMap,
   computeStreaks,
+  EDIT_LOCK_DAYS,
   formatTimeHHMM,
   getDaySummary,
   getTodayKey,
+  isDateLocked,
   toDateKey,
 } from '../utils/dateUtils';
 import {playChime} from '../utils/sound';
@@ -56,7 +58,12 @@ import {
 } from '../utils/markdown';
 import {generateSampleYearData} from '../utils/sampleData';
 import {mergeDiaryData, type MergeSummary} from '../utils/syncMerge';
-import {getTaskMyDayDate, taskMatchesList} from '../utils/taskRules';
+import {
+  getCompletedTaskDateKey,
+  getTaskListScope,
+  getTaskMyDayDate,
+  taskMatchesList,
+} from '../utils/taskRules';
 
 export interface ToastMessage {
   id: string;
@@ -252,6 +259,24 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notifyLocked = useCallback(
+    (dateKey: string) => {
+      pushToast(
+        `${dateKey} is over ${EDIT_LOCK_DAYS} days old and locked (read-only).`,
+        'error',
+      );
+    },
+    [pushToast],
+  );
+
+  const isTaskLocked = useCallback((task: Task): boolean => {
+    if (getTaskListScope(task) === 'my-day') {
+      return isDateLocked(getTaskMyDayDate(task));
+    }
+    const completedKey = getCompletedTaskDateKey(task);
+    return completedKey ? isDateLocked(completedKey) : false;
   }, []);
 
   // Keep <html> dark class and theme-color synced
@@ -462,34 +487,74 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     [],
   );
 
-  const updateTask = useCallback((id: string, patch: Partial<Task>) => {
-    setData((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) => (t.id === id ? {...t, ...patch} : t)),
-    }));
-  }, []);
+  const updateTask = useCallback(
+    (id: string, patch: Partial<Task>) => {
+      const existing = dataRef.current.tasks.find((t) => t.id === id);
+      if (existing && isTaskLocked(existing)) {
+        notifyLocked(
+          getTaskListScope(existing) === 'my-day'
+            ? getTaskMyDayDate(existing)
+            : getCompletedTaskDateKey(existing) || '',
+        );
+        return;
+      }
+      if (patch.myDayDate && isDateLocked(patch.myDayDate)) {
+        notifyLocked(patch.myDayDate);
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === id ? {...t, ...patch} : t)),
+      }));
+    },
+    [isTaskLocked, notifyLocked],
+  );
 
-  const toggleTaskComplete = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) => {
-        if (t.id !== id) return t;
-        const completed = !t.completed;
-        return {
-          ...t,
-          completed,
-          completedAt: completed ? new Date().toISOString() : undefined,
-        };
-      }),
-    }));
-  }, []);
+  const toggleTaskComplete = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.tasks.find((t) => t.id === id);
+      if (existing && isTaskLocked(existing)) {
+        notifyLocked(
+          getTaskListScope(existing) === 'my-day'
+            ? getTaskMyDayDate(existing)
+            : getCompletedTaskDateKey(existing) || '',
+        );
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => {
+          if (t.id !== id) return t;
+          const completed = !t.completed;
+          return {
+            ...t,
+            completed,
+            completedAt: completed ? new Date().toISOString() : undefined,
+          };
+        }),
+      }));
+    },
+    [isTaskLocked, notifyLocked],
+  );
 
-  const deleteTask = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      tasks: prev.tasks.filter((t) => t.id !== id),
-    }));
-  }, []);
+  const deleteTask = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.tasks.find((t) => t.id === id);
+      if (existing && isTaskLocked(existing)) {
+        notifyLocked(
+          getTaskListScope(existing) === 'my-day'
+            ? getTaskMyDayDate(existing)
+            : getCompletedTaskDateKey(existing) || '',
+        );
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => t.id !== id),
+      }));
+    },
+    [isTaskLocked, notifyLocked],
+  );
 
   // Daily Logs
   const ensureLog = (
@@ -504,74 +569,99 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       focusGoalMinutes: defaultGoal,
     };
 
-  const addDidTodayItem = useCallback((dateKey: string, text: string) => {
-    const clean = text.trim();
-    if (!clean) return;
-    setData((prev) => {
-      const existing = ensureLog(
-        prev.dailyLogs,
-        dateKey,
-        prev.preferences.defaultDailyFocusGoalMinutes || 120,
-      );
-      return {
-        ...prev,
-        dailyLogs: {
-          ...prev.dailyLogs,
-          [dateKey]: {
-            ...existing,
-            didToday: [
-              ...existing.didToday,
-              {
-                id: crypto.randomUUID(),
-                text: clean,
-                createdAt: formatTimeHHMM(new Date()),
-              },
-            ],
+  const addDidTodayItem = useCallback(
+    (dateKey: string, text: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      const clean = text.trim();
+      if (!clean) return;
+      setData((prev) => {
+        const existing = ensureLog(
+          prev.dailyLogs,
+          dateKey,
+          prev.preferences.defaultDailyFocusGoalMinutes || 120,
+        );
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              didToday: [
+                ...existing.didToday,
+                {
+                  id: crypto.randomUUID(),
+                  text: clean,
+                  createdAt: formatTimeHHMM(new Date()),
+                },
+              ],
+            },
           },
-        },
-      };
-    });
-  }, []);
+        };
+      });
+    },
+    [notifyLocked],
+  );
 
-  const deleteDidTodayItem = useCallback((dateKey: string, itemId: string) => {
-    setData((prev) => {
-      const existing = prev.dailyLogs[dateKey];
-      if (!existing) return prev;
-      return {
-        ...prev,
-        dailyLogs: {
-          ...prev.dailyLogs,
-          [dateKey]: {
-            ...existing,
-            didToday: existing.didToday.filter((i) => i.id !== itemId),
+  const deleteDidTodayItem = useCallback(
+    (dateKey: string, itemId: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = prev.dailyLogs[dateKey];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              didToday: existing.didToday.filter((i) => i.id !== itemId),
+            },
           },
-        },
-      };
-    });
-  }, []);
+        };
+      });
+    },
+    [notifyLocked],
+  );
 
-  const updateDayNotes = useCallback((dateKey: string, notes: string) => {
-    setData((prev) => {
-      const existing = ensureLog(
-        prev.dailyLogs,
-        dateKey,
-        prev.preferences.defaultDailyFocusGoalMinutes || 120,
-      );
-      return {
-        ...prev,
-        dailyLogs: {
-          ...prev.dailyLogs,
-          [dateKey]: {
-            ...existing,
-            notes,
+  const updateDayNotes = useCallback(
+    (dateKey: string, notes: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = ensureLog(
+          prev.dailyLogs,
+          dateKey,
+          prev.preferences.defaultDailyFocusGoalMinutes || 120,
+        );
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              notes,
+            },
           },
-        },
-      };
-    });
-  }, []);
+        };
+      });
+    },
+    [notifyLocked],
+  );
 
   const updateDayFocusGoal = useCallback(
     (dateKey: string, goalMinutes: number) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
       const safeGoal = Math.max(10, Math.min(720, Math.round(goalMinutes)));
       setData((prev) => {
         const existing = ensureLog(
@@ -591,7 +681,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         };
       });
     },
-    [],
+    [notifyLocked],
   );
 
   // Focus Session Logging
@@ -953,6 +1043,10 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       taskId?: string;
       note?: string;
     }) => {
+      if (isDateLocked(input.date)) {
+        notifyLocked(input.date);
+        return;
+      }
       const end = new Date();
       const start = new Date(end.getTime() - input.durationMinutes * 60000);
       const task = input.taskId
@@ -977,12 +1071,21 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       }));
       pushToast(`Added ${session.durationMinutes}m focus session`, 'success');
     },
-    [pushToast],
+    [pushToast, notifyLocked],
   );
 
   const moveFocusSessionDate = useCallback(
     (id: string, newDate: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+      const existing = dataRef.current.focusSessions.find((s) => s.id === id);
+      if (existing && isDateLocked(existing.date)) {
+        notifyLocked(existing.date);
+        return;
+      }
+      if (isDateLocked(newDate)) {
+        notifyLocked(newDate);
+        return;
+      }
       setData((prev) => ({
         ...prev,
         focusSessions: prev.focusSessions.map((s) =>
@@ -991,15 +1094,23 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       }));
       pushToast(`Moved focus session to ${newDate}`, 'success');
     },
-    [pushToast],
+    [pushToast, notifyLocked],
   );
 
-  const deleteFocusSession = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      focusSessions: prev.focusSessions.filter((s) => s.id !== id),
-    }));
-  }, []);
+  const deleteFocusSession = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.focusSessions.find((s) => s.id === id);
+      if (existing && isDateLocked(existing.date)) {
+        notifyLocked(existing.date);
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        focusSessions: prev.focusSessions.filter((s) => s.id !== id),
+      }));
+    },
+    [notifyLocked],
+  );
 
   // Habits (Life Basics with mini streaks)
   const addHabit = useCallback((name: string) => {
@@ -1037,33 +1148,44 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     });
   }, []);
 
-  const toggleHabitForDate = useCallback((habitId: string, dateKey: string) => {
-    setData((prev) => {
-      const existing = (prev.habitLogs || {})[dateKey] || [];
-      const has = existing.includes(habitId);
-      const nextIds = has
-        ? existing.filter((id) => id !== habitId)
-        : [...existing, habitId];
-      const existingSlips = (prev.habitSlips || {})[dateKey] || [];
-      const nextSlips = has
-        ? existingSlips
-        : existingSlips.filter((id) => id !== habitId);
-      return {
-        ...prev,
-        habitLogs: {
-          ...(prev.habitLogs || {}),
-          [dateKey]: nextIds,
-        },
-        habitSlips: {
-          ...(prev.habitSlips || {}),
-          [dateKey]: nextSlips,
-        },
-      };
-    });
-  }, []);
+  const toggleHabitForDate = useCallback(
+    (habitId: string, dateKey: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = (prev.habitLogs || {})[dateKey] || [];
+        const has = existing.includes(habitId);
+        const nextIds = has
+          ? existing.filter((id) => id !== habitId)
+          : [...existing, habitId];
+        const existingSlips = (prev.habitSlips || {})[dateKey] || [];
+        const nextSlips = has
+          ? existingSlips
+          : existingSlips.filter((id) => id !== habitId);
+        return {
+          ...prev,
+          habitLogs: {
+            ...(prev.habitLogs || {}),
+            [dateKey]: nextIds,
+          },
+          habitSlips: {
+            ...(prev.habitSlips || {}),
+            [dateKey]: nextSlips,
+          },
+        };
+      });
+    },
+    [notifyLocked],
+  );
 
   const toggleHabitSlipForDate = useCallback(
     (habitId: string, dateKey: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
       setData((prev) => {
         const existingSlips = (prev.habitSlips || {})[dateKey] || [];
         const has = existingSlips.includes(habitId);
@@ -1087,7 +1209,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         };
       });
     },
-    [],
+    [notifyLocked],
   );
 
   // Spaced-Repetition Revision Queue (1, 3, 7, 21 days)
@@ -1164,6 +1286,11 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       distracted: string;
       nextGoal: string;
     }) => {
+      const weekEnd = addDays(input.weekStart, 6);
+      if (isDateLocked(weekEnd)) {
+        notifyLocked(weekEnd);
+        return;
+      }
       const review: WeeklyReview = {
         ...input,
         updatedAt: new Date().toISOString(),
@@ -1176,7 +1303,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         },
       }));
     },
-    [],
+    [notifyLocked],
   );
 
   // Big Goals / Exam Countdowns
@@ -1253,24 +1380,39 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   );
 
   // Calendar Events & Offline .ics
-  const addCalendarEvent = useCallback((input: Omit<CalendarEvent, 'id'>) => {
-    const newEvent: CalendarEvent = {
-      ...input,
-      id: crypto.randomUUID(),
-    };
-    setData((prev) => ({
-      ...prev,
-      calendarEvents: [...prev.calendarEvents, newEvent],
-    }));
-    pushToast(`Added event "${newEvent.title}"`, 'success');
-  }, [pushToast]);
+  const addCalendarEvent = useCallback(
+    (input: Omit<CalendarEvent, 'id'>) => {
+      if (isDateLocked(input.date)) {
+        notifyLocked(input.date);
+        return;
+      }
+      const newEvent: CalendarEvent = {
+        ...input,
+        id: crypto.randomUUID(),
+      };
+      setData((prev) => ({
+        ...prev,
+        calendarEvents: [...prev.calendarEvents, newEvent],
+      }));
+      pushToast(`Added event "${newEvent.title}"`, 'success');
+    },
+    [pushToast, notifyLocked],
+  );
 
-  const deleteCalendarEvent = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      calendarEvents: prev.calendarEvents.filter((e) => e.id !== id),
-    }));
-  }, []);
+  const deleteCalendarEvent = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.calendarEvents.find((e) => e.id === id);
+      if (existing && isDateLocked(existing.date)) {
+        notifyLocked(existing.date);
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        calendarEvents: prev.calendarEvents.filter((e) => e.id !== id),
+      }));
+    },
+    [notifyLocked],
+  );
 
   const importIcsText = useCallback(
     (icsText: string): {added: number; skipped: number} => {

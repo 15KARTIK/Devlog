@@ -197,7 +197,7 @@ export const TopTabBar: React.FC = () => {
     <>
       <header className="shrink-0 border-b border-line bg-surface">
         {/* Top Utility Strip (Brand, Date, Inspiring Thought, Search, Streak, Folder, Theme, Collapse) */}
-        <div className="flex h-10 items-center justify-between gap-3 px-3 lg:px-4">
+        <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5 lg:px-4">
           <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
@@ -219,13 +219,13 @@ export const TopTabBar: React.FC = () => {
           </div>
 
           {/* Center Inspiring Thought Strip (between Date & Search) */}
-          <div className="hidden min-w-0 flex-1 items-center justify-center gap-1.5 px-2 md:flex">
-            <Sparkles className="h-3 w-3 shrink-0 text-amber" />
+          <div className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-3 md:flex">
+            <Sparkles className="h-4 w-4 shrink-0 text-amber" />
             <p
-              className="truncate text-center text-xs italic text-ink/90"
+              className="line-clamp-2 text-center font-serif text-[16px] font-bold italic leading-snug tracking-wide text-ink dark:text-white"
               title={activeQuote.line}
             >
-              {activeQuote.line}
+              “{activeQuote.line}”
             </p>
             <button
               type="button"
@@ -234,7 +234,7 @@ export const TopTabBar: React.FC = () => {
               title="New inspiring thought"
               aria-label="Show another inspiring thought"
             >
-              <RefreshCw className="h-3 w-3" />
+              <RefreshCw className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -353,20 +353,23 @@ export const TopTabBar: React.FC = () => {
         </div>
 
         {/* Compact mobile inspiring thought line */}
-        <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-1 md:hidden">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <Sparkles className="h-3 w-3 shrink-0 text-amber" />
-            <p className="truncate text-[11px] italic text-ink/90" title={activeQuote.line}>
-              {activeQuote.line}
+        <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-1.5 md:hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber" />
+            <p
+              className="line-clamp-2 font-serif text-[13.5px] font-bold italic leading-snug tracking-wide text-ink dark:text-white"
+              title={activeQuote.line}
+            >
+              “{activeQuote.line}”
             </p>
           </div>
           <button
             type="button"
             onClick={refreshQuote}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint hover:text-ink"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint hover:text-ink"
             aria-label="Show another inspiring thought"
           >
-            <RefreshCw className="h-3 w-3" />
+            <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
 

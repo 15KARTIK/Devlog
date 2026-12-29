@@ -1,8 +1,10 @@
 import type {DiaryData} from '../types';
 import {
   computeProductivityScore,
+  formatHourLabel,
   formatLongDate,
   formatMinutes,
+  isCountedFocusSession,
 } from './dateUtils';
 import {
   getCompletedTaskDateKey,
@@ -13,9 +15,13 @@ import {
 export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
   const log = data.dailyLogs[dateKey];
   const sessions = data.focusSessions.filter(
-    (s) => s.date === dateKey && s.completed,
+    (s) => s.date === dateKey && isCountedFocusSession(s),
+  );
+  const lifeSessions = data.focusSessions.filter(
+    (s) => s.date === dateKey && s.completed && s.category === 'life',
   );
   const focusMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const lifeMinutes = lifeSessions.reduce((sum, s) => sum + s.durationMinutes, 0);
   const goalMinutes =
     log?.focusGoalMinutes || data.preferences.defaultDailyFocusGoalMinutes || 120;
   const score = computeProductivityScore(focusMinutes, goalMinutes);
@@ -36,6 +42,9 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
     '',
     `- **Productivity Score:** ${score}/100`,
     `- **Focus Time:** ${formatMinutes(focusMinutes)} / ${formatMinutes(goalMinutes)} goal (${sessions.length} session${sessions.length === 1 ? '' : 's'})`,
+    ...(lifeMinutes > 0
+      ? [`- **Life / Activity Time:** ${formatMinutes(lifeMinutes)} (${lifeSessions.length} entr${lifeSessions.length === 1 ? 'y' : 'ies'})`]
+      : []),
     '',
   ];
 
@@ -43,6 +52,17 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
     lines.push('## What I Did Today', '');
     log.didToday.forEach((item) => {
       lines.push(`- \`${item.createdAt}\` ${item.text}`);
+    });
+    lines.push('');
+  }
+
+  const hourlyEntries = Object.entries(log?.hourlyLogs || {})
+    .filter(([, text]) => text.trim().length > 0)
+    .sort(([a], [b]) => Number(a) - Number(b));
+  if (hourlyEntries.length > 0) {
+    lines.push('## Hourly Check-In', '');
+    hourlyEntries.forEach(([hourKey, text]) => {
+      lines.push(`- \`${formatHourLabel(Number(hourKey))}\` ${text.trim()}`);
     });
     lines.push('');
   }
@@ -55,6 +75,18 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
       const notePart = s.note ? ` (${s.note})` : '';
       lines.push(
         `- \`${s.startTime}–${s.endTime}\` **${s.durationMinutes}m**${subjectPart}${taskPart}${notePart}`,
+      );
+    });
+    lines.push('');
+  }
+
+  if (lifeSessions.length > 0) {
+    lines.push('## Life & Activities', '');
+    lifeSessions.forEach((s) => {
+      const subjectPart = s.subject ? ` [${s.subject}]` : '';
+      const notePart = s.note ? ` (${s.note})` : '';
+      lines.push(
+        `- \`${s.startTime}–${s.endTime}\` **${s.durationMinutes}m**${subjectPart}${notePart}`,
       );
     });
     lines.push('');
@@ -173,7 +205,11 @@ export function generateFolderReadme(): string {
 export function getActiveDatesForExport(data: DiaryData): string[] {
   const dates = new Set<string>();
   Object.entries(data.dailyLogs).forEach(([dateKey, log]) => {
-    if (log.didToday.length > 0 || log.notes.trim().length > 0) {
+    if (
+      log.didToday.length > 0 ||
+      log.notes.trim().length > 0 ||
+      Object.values(log.hourlyLogs || {}).some((v) => v.trim().length > 0)
+    ) {
       dates.add(dateKey);
     }
   });

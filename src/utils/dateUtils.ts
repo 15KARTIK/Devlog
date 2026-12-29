@@ -58,6 +58,18 @@ export function getEarliestEditableDateKey(todayKey = getTodayKey()): string {
   return addDays(todayKey, -EDIT_LOCK_DAYS);
 }
 
+export function isCountedFocusSession(session: FocusSession): boolean {
+  return session.completed && session.category !== 'life';
+}
+
+export function formatHourLabel(hour24: number): string {
+  const h = ((hour24 % 24) + 24) % 24;
+  if (h === 0) return '12 AM';
+  if (h < 12) return `${h} AM`;
+  if (h === 12) return '12 PM';
+  return `${h - 12} PM`;
+}
+
 export function formatTimeHHMM(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
@@ -153,7 +165,7 @@ export function getDaySummary(
   defaultGoalMinutes: number,
 ): DaySummary {
   const daySessions = focusSessions.filter(
-    (s) => s.date === dateKey && s.completed,
+    (s) => s.date === dateKey && isCountedFocusSession(s),
   );
   const focusMinutes = daySessions.reduce(
     (sum, s) => sum + s.durationMinutes,
@@ -224,7 +236,7 @@ export function computeStreaks(data: DiaryData): StreakStats {
   let totalSessions = 0;
 
   data.focusSessions.forEach((s) => {
-    if (s.completed && s.durationMinutes > 0) {
+    if (isCountedFocusSession(s) && s.durationMinutes > 0) {
       activeDates.add(s.date);
       totalFocusMinutes += s.durationMinutes;
       totalSessions += 1;
@@ -238,7 +250,7 @@ export function computeStreaks(data: DiaryData): StreakStats {
   let scoreSum = 0;
   sortedDates.forEach((dateKey) => {
     const mins = data.focusSessions
-      .filter((s) => s.completed && s.date === dateKey)
+      .filter((s) => isCountedFocusSession(s) && s.date === dateKey)
       .reduce((acc, s) => acc + s.durationMinutes, 0);
     const goal =
       data.dailyLogs[dateKey]?.focusGoalMinutes || defaultGoal;

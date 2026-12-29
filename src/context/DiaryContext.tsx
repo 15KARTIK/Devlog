@@ -112,6 +112,7 @@ interface DiaryContextValue {
   deleteDidTodayItem: (dateKey: string, itemId: string) => void;
   updateDayNotes: (dateKey: string, notes: string) => void;
   updateDayFocusGoal: (dateKey: string, goalMinutes: number) => void;
+  updateDayHourlyLog: (dateKey: string, hourKey: string, text: string) => void;
 
   // Focus Sessions & Live Timer
   timer: ActiveTimerState;
@@ -132,11 +133,13 @@ interface DiaryContextValue {
     date: string;
     durationMinutes: number;
     subject?: string;
+    category?: 'focus' | 'life';
     taskId?: string;
     note?: string;
   }) => void;
   moveFocusSessionDate: (id: string, newDate: string) => void;
   updateFocusSessionSubject: (id: string, subject: string) => void;
+  toggleFocusSessionCategory: (id: string) => void;
   deleteFocusSession: (id: string) => void;
 
   // Habits, Revisions, Weekly Reviews, Goals & Distractions
@@ -685,6 +688,41 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     [notifyLocked],
   );
 
+  const updateDayHourlyLog = useCallback(
+    (dateKey: string, hourKey: string, text: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = ensureLog(
+          prev.dailyLogs,
+          dateKey,
+          prev.preferences.defaultDailyFocusGoalMinutes || 120,
+        );
+        const nextHourly: Record<string, string> = {
+          ...(existing.hourlyLogs || {}),
+        };
+        if (text.trim().length === 0) {
+          delete nextHourly[hourKey];
+        } else {
+          nextHourly[hourKey] = text;
+        }
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              hourlyLogs: nextHourly,
+            },
+          },
+        };
+      });
+    },
+    [notifyLocked],
+  );
+
   // Focus Session Logging
   const logCompletedSession = useCallback(
     (
@@ -1041,6 +1079,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       date: string;
       durationMinutes: number;
       subject?: string;
+      category?: 'focus' | 'life';
       taskId?: string;
       note?: string;
     }) => {
@@ -1053,6 +1092,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       const task = input.taskId
         ? dataRef.current.tasks.find((t) => t.id === input.taskId)
         : undefined;
+      const category = input.category === 'life' ? 'life' : 'focus';
       const session: FocusSession = {
         id: crypto.randomUUID(),
         date: input.date,
@@ -1061,8 +1101,9 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         durationMinutes: Math.max(1, Math.round(input.durationMinutes)),
         targetMinutes: Math.max(1, Math.round(input.durationMinutes)),
         subject: (input.subject || '').trim() || undefined,
-        taskId: task?.id,
-        taskTitle: task?.title,
+        category,
+        taskId: category === 'focus' ? task?.id : undefined,
+        taskTitle: category === 'focus' ? task?.title : undefined,
         note: (input.note || '').trim(),
         completed: true,
       };
@@ -1070,7 +1111,12 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         ...prev,
         focusSessions: [session, ...prev.focusSessions],
       }));
-      pushToast(`Added ${session.durationMinutes}m focus session`, 'success');
+      pushToast(
+        category === 'life'
+          ? `Logged ${session.durationMinutes}m life activity (not counted in Focus Score)`
+          : `Added ${session.durationMinutes}m focus session`,
+        'success',
+      );
     },
     [pushToast, notifyLocked],
   );
@@ -1115,6 +1161,32 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       }));
       pushToast(
         clean ? `Tagged session as "${clean}"` : 'Cleared subject tag',
+        'success',
+      );
+    },
+    [notifyLocked, pushToast],
+  );
+
+  const toggleFocusSessionCategory = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.focusSessions.find((s) => s.id === id);
+      if (!existing) return;
+      if (isDateLocked(existing.date)) {
+        notifyLocked(existing.date);
+        return;
+      }
+      const nextCategory: 'focus' | 'life' =
+        existing.category === 'life' ? 'focus' : 'life';
+      setData((prev) => ({
+        ...prev,
+        focusSessions: prev.focusSessions.map((s) =>
+          s.id === id ? {...s, category: nextCategory} : s,
+        ),
+      }));
+      pushToast(
+        nextCategory === 'life'
+          ? 'Moved to Life / Activity (excluded from Focus Score)'
+          : 'Moved to Focus / Study (counted in Focus Score)',
         'success',
       );
     },
@@ -1794,6 +1866,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     deleteDidTodayItem,
     updateDayNotes,
     updateDayFocusGoal,
+    updateDayHourlyLog,
     timer,
     setTimerMode,
     setTimerDuration,
@@ -1807,6 +1880,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     addManualFocusSession,
     moveFocusSessionDate,
     updateFocusSessionSubject,
+    toggleFocusSessionCategory,
     deleteFocusSession,
     addHabit,
     deleteHabit,

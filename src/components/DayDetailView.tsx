@@ -1,9 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import {
+  ArrowLeftRight,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FileDown,
   Lock,
   Plus,
@@ -14,9 +16,11 @@ import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
   EDIT_LOCK_DAYS,
+  formatHourLabel,
   formatLongDate,
   formatMinutes,
   getTodayKey,
+  isCountedFocusSession,
   isDateLocked,
 } from '../utils/dateUtils';
 import {
@@ -43,6 +47,8 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
     deleteDidTodayItem,
     updateDayNotes,
     updateDayFocusGoal,
+    updateDayHourlyLog,
+    toggleFocusSessionCategory,
     deleteFocusSession,
     toggleTaskComplete,
     deleteCalendarEvent,
@@ -66,6 +72,16 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
   const sessions = data.focusSessions.filter(
     (s) => s.date === dateKey && s.completed,
   );
+  const focusSessions = sessions.filter(isCountedFocusSession);
+  const lifeSessions = sessions.filter((s) => s.category === 'life');
+  const lifeMinutes = lifeSessions.reduce(
+    (sum, s) => sum + s.durationMinutes,
+    0,
+  );
+  const hourlyLogs = log?.hourlyLogs || {};
+  const recordedHours = Object.entries(hourlyLogs)
+    .filter(([, text]) => text && text.trim().length > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
   const events = data.calendarEvents.filter((e) => e.date === dateKey);
   const completedTasks = data.tasks.filter(
     (t) => getCompletedTaskDateKey(t) === dateKey,
@@ -246,6 +262,14 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                 {summary.sessionCount} focus session
                 {summary.sessionCount === 1 ? '' : 's'}
               </span>
+              {lifeMinutes > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber">
+                    {formatMinutes(lifeMinutes)} life
+                  </span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>
                 {summary.didTodayCount} accomplishment
@@ -351,6 +375,53 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                   className="w-full resize-y rounded-md border border-line bg-canvas p-3 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
                 />
               </section>
+
+              {(recordedHours.length > 0 || !isLocked) && (
+                <section className="rounded-lg border border-line bg-surface p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                      <Clock className="h-4 w-4 text-muted" />
+                      <span>Hourly Check-In</span>
+                    </h3>
+                    <span className="font-mono text-xs tabular-nums text-faint">
+                      {recordedHours.length}h
+                    </span>
+                  </div>
+                  {recordedHours.length === 0 ? (
+                    <p className="text-xs text-faint">
+                      No hourly entries logged for this day yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {recordedHours.map(([hourKey, text]) => (
+                        <div key={hourKey} className="flex items-center gap-2">
+                          <span className="w-12 shrink-0 text-right font-mono text-[11px] tabular-nums text-faint">
+                            {formatHourLabel(Number(hourKey))}
+                          </span>
+                          {isLocked ? (
+                            <span className="min-w-0 flex-1 rounded border border-line bg-canvas/70 px-2.5 py-1 text-xs text-ink">
+                              {text}
+                            </span>
+                          ) : (
+                            <input
+                              type="text"
+                              value={hourlyLogs[hourKey] || ''}
+                              onChange={(e) =>
+                                updateDayHourlyLog(
+                                  dateKey,
+                                  hourKey,
+                                  e.target.value,
+                                )
+                              }
+                              className="min-w-0 flex-1 rounded border border-line bg-canvas px-2.5 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
 
             {/* Right Column: Focus Sessions, Tasks, Calendar Events */}
@@ -362,28 +433,33 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                     Focus Sessions
                   </h3>
                   <span className="font-mono text-xs tabular-nums text-faint">
-                    {sessions.length}
+                    {focusSessions.length}
                   </span>
                 </div>
-                {sessions.length === 0 ? (
+                {focusSessions.length === 0 ? (
                   <p className="text-xs text-faint">
                     No focus sessions logged on this day.
                   </p>
                 ) : (
                   <ul className="divide-y divide-line">
-                    {sessions.map((s) => (
+                    {focusSessions.map((s) => (
                       <li
                         key={s.id}
                         className="group flex items-start justify-between gap-2 py-2 text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono font-semibold tabular-nums text-heat-3">
                               {s.durationMinutes}m
                             </span>
                             <span className="font-mono tabular-nums text-faint">
                               {s.startTime}–{s.endTime}
                             </span>
+                            {s.subject && (
+                              <span className="font-mono text-[11px] text-accent">
+                                {s.subject}
+                              </span>
+                            )}
                           </div>
                           {s.taskTitle && (
                             <p className="mt-0.5 font-medium text-ink">
@@ -395,20 +471,95 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
                           )}
                         </div>
                         {!isLocked && (
-                          <button
-                            type="button"
-                            onClick={() => deleteFocusSession(s.id)}
-                            className="rounded p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                            aria-label="Delete session"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => toggleFocusSessionCategory(s.id)}
+                              className="flex items-center gap-0.5 rounded px-1.5 py-1 font-mono text-[10px] text-faint hover:bg-surface-hover hover:text-amber"
+                              title="Move to Life / Activity (excluded from Focus Score)"
+                              aria-label="Move session to Life activity"
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                              <span>Life</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteFocusSession(s.id)}
+                              className="rounded p-1 text-faint hover:text-danger"
+                              aria-label="Delete session"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         )}
                       </li>
                     ))}
                   </ul>
                 )}
               </section>
+
+              {/* Life & Activities */}
+              {lifeSessions.length > 0 && (
+                <section className="rounded-lg border border-line bg-surface p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-ink">
+                      Life & Activities
+                    </h3>
+                    <span className="font-mono text-xs tabular-nums text-amber">
+                      {formatMinutes(lifeMinutes)}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-line">
+                    {lifeSessions.map((s) => (
+                      <li
+                        key={s.id}
+                        className="group flex items-start justify-between gap-2 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-semibold tabular-nums text-muted">
+                              {s.durationMinutes}m
+                            </span>
+                            <span className="font-mono tabular-nums text-faint">
+                              {s.startTime}–{s.endTime}
+                            </span>
+                            {s.subject && (
+                              <span className="font-mono text-[11px] text-amber">
+                                {s.subject}
+                              </span>
+                            )}
+                          </div>
+                          {s.note && (
+                            <p className="mt-0.5 text-muted">{s.note}</p>
+                          )}
+                        </div>
+                        {!isLocked && (
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => toggleFocusSessionCategory(s.id)}
+                              className="flex items-center gap-0.5 rounded px-1.5 py-1 font-mono text-[10px] text-faint hover:bg-surface-hover hover:text-heat-3"
+                              title="Count in Focus Score & streak"
+                              aria-label="Move activity to Focus session"
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                              <span>Focus</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteFocusSession(s.id)}
+                              className="rounded p-1 text-faint hover:text-danger"
+                              aria-label="Delete life activity"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               {/* Completed & Planned Tasks */}
               <section className="rounded-lg border border-line bg-surface p-4">

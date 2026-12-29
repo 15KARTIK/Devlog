@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   Check,
   Coffee,
@@ -27,6 +28,15 @@ import {playChime} from '../utils/sound';
 const FOCUS_PRESETS = [15, 25, 45, 60];
 const BREAK_PRESETS = [5, 10, 15, 20];
 const DEFAULT_SUBJECTS = ['DSA', 'Study', 'Coding', 'Reading', 'Revision'];
+const LIFE_ACTIVITIES = [
+  'Exercise',
+  'Walk',
+  'Sports',
+  'Music',
+  'Hobby',
+  'Family',
+  'Rest',
+];
 
 export const FocusClockView: React.FC = () => {
   const {
@@ -42,6 +52,7 @@ export const FocusClockView: React.FC = () => {
     resetTimer,
     finishAndLogTimer,
     addManualFocusSession,
+    toggleFocusSessionCategory,
     moveFocusSessionDate,
     deleteFocusSession,
     addDistraction,
@@ -74,6 +85,9 @@ export const FocusClockView: React.FC = () => {
 
   const [customMinutes, setCustomMinutes] = useState(
     String(timer.durationMinutes),
+  );
+  const [manualCategory, setManualCategory] = useState<'focus' | 'life'>(
+    'focus',
   );
   const [manualMinutes, setManualMinutes] = useState('30');
   const [manualDate, setManualDate] = useState(today);
@@ -132,8 +146,9 @@ export const FocusClockView: React.FC = () => {
       date: manualDate || today,
       durationMinutes: num,
       subject: manualSubject.trim() || undefined,
-      taskId: timer.linkedTaskId,
+      taskId: manualCategory === 'focus' ? timer.linkedTaskId : undefined,
       note: manualNote,
+      category: manualCategory,
     });
     setManualNote('');
   };
@@ -671,13 +686,43 @@ export const FocusClockView: React.FC = () => {
             )}
           </section>
 
-          {/* Manual Focus Session Log */}
+          {/* Manual Focus / Life Session Log */}
           <section className="rounded-lg border border-line bg-surface p-5">
             <h2 className="text-sm font-semibold text-ink">
               Log Completed Session
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              Add an offline focus block you already finished.
+              Choose whether this time counts in your Focus Score or logs as a
+              separate life activity.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-1 rounded-md border border-line bg-canvas p-0.5">
+              <button
+                type="button"
+                onClick={() => setManualCategory('focus')}
+                className={`rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  manualCategory === 'focus'
+                    ? 'bg-surface text-ink'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Focus / Study
+              </button>
+              <button
+                type="button"
+                onClick={() => setManualCategory('life')}
+                className={`rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  manualCategory === 'life'
+                    ? 'bg-surface text-amber'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Life / Activity
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] text-faint">
+              {manualCategory === 'focus'
+                ? 'Counts toward Focus Score, heatmap, and study streak.'
+                : 'Tracked separately — won’t inflate Focus Score or streak.'}
             </p>
             <form onSubmit={handleManualLog} className="mt-3 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -707,17 +752,34 @@ export const FocusClockView: React.FC = () => {
               )}
               <input
                 type="text"
-                list="subject-suggestions"
+                list={
+                  manualCategory === 'life'
+                    ? 'life-activity-suggestions'
+                    : 'subject-suggestions'
+                }
                 value={manualSubject}
                 onChange={(e) => setManualSubject(e.target.value)}
-                placeholder="Subject (optional, e.g., DSA)"
+                placeholder={
+                  manualCategory === 'life'
+                    ? 'Activity (e.g., Exercise, Walk, Music)'
+                    : 'Subject (optional, e.g., DSA)'
+                }
                 className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
               />
+              <datalist id="life-activity-suggestions">
+                {LIFE_ACTIVITIES.map((act) => (
+                  <option key={act} value={act} />
+                ))}
+              </datalist>
               <input
                 type="text"
                 value={manualNote}
                 onChange={(e) => setManualNote(e.target.value)}
-                placeholder="Note (e.g., solved DP problems)"
+                placeholder={
+                  manualCategory === 'life'
+                    ? 'Note (e.g., 5km evening run)'
+                    : 'Note (e.g., solved DP problems)'
+                }
                 className="w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
               />
               <button
@@ -726,7 +788,11 @@ export const FocusClockView: React.FC = () => {
                 className="flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-canvas py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Add Session</span>
+                <span>
+                  {manualCategory === 'life'
+                    ? 'Add Life Activity'
+                    : 'Add Focus Session'}
+                </span>
               </button>
             </form>
           </section>
@@ -748,56 +814,94 @@ export const FocusClockView: React.FC = () => {
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-line">
-                {todaySessions.map((s) => (
-                  <li
-                    key={s.id}
-                    className="group flex items-start justify-between gap-2 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold tabular-nums text-heat-3">
-                          {s.durationMinutes}m
-                        </span>
-                        <span className="font-mono tabular-nums text-faint">
-                          {s.startTime}–{s.endTime}
-                        </span>
-                        {s.subject && (
-                          <span className="font-mono text-[11px] text-accent">
-                            {s.subject}
+                {todaySessions.map((s) => {
+                  const isLife = s.category === 'life';
+                  return (
+                    <li
+                      key={s.id}
+                      className="group flex items-start justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`font-mono font-semibold tabular-nums ${
+                              isLife ? 'text-muted' : 'text-heat-3'
+                            }`}
+                          >
+                            {s.durationMinutes}m
                           </span>
+                          {isLife && (
+                            <span className="rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                              Life
+                            </span>
+                          )}
+                          <span className="font-mono tabular-nums text-faint">
+                            {s.startTime}–{s.endTime}
+                          </span>
+                          {s.subject && (
+                            <span
+                              className={`font-mono text-[11px] ${
+                                isLife ? 'text-muted' : 'text-accent'
+                              }`}
+                            >
+                              {s.subject}
+                            </span>
+                          )}
+                        </div>
+                        {s.taskTitle && (
+                          <p className="mt-0.5 truncate font-medium text-ink">
+                            {s.taskTitle}
+                          </p>
+                        )}
+                        {s.note && (
+                          <p className="mt-0.5 text-muted">{s.note}</p>
                         )}
                       </div>
-                      {s.taskTitle && (
-                        <p className="mt-0.5 truncate font-medium text-ink">
-                          {s.taskTitle}
-                        </p>
-                      )}
-                      {s.note && <p className="mt-0.5 text-muted">{s.note}</p>}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          moveFocusSessionDate(s.id, addDays(s.date, -1))
-                        }
-                        className="rounded p-1 text-faint hover:text-accent"
-                        title="Move to previous day"
-                        aria-label="Move session to previous day"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteFocusSession(s.id)}
-                        className="rounded p-1 text-faint hover:text-danger"
-                        title="Delete session"
-                        aria-label="Delete session"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => toggleFocusSessionCategory(s.id)}
+                          className="flex items-center gap-0.5 rounded px-1.5 py-1 font-mono text-[10px] text-faint hover:bg-surface-hover hover:text-ink"
+                          title={
+                            isLife
+                              ? 'Count in Focus Score & streak'
+                              : 'Move to Life / Activity (excluded from Focus Score)'
+                          }
+                          aria-label={
+                            isLife
+                              ? 'Move to Focus session'
+                              : 'Move to Life activity'
+                          }
+                        >
+                          <ArrowLeftRight className="h-3 w-3" />
+                          <span>{isLife ? 'Focus' : 'Life'}</span>
+                        </button>
+                        {!isDateLocked(addDays(s.date, -1)) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              moveFocusSessionDate(s.id, addDays(s.date, -1))
+                            }
+                            className="rounded p-1 text-faint hover:text-accent"
+                            title="Move to previous day"
+                            aria-label="Move session to previous day"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => deleteFocusSession(s.id)}
+                          className="rounded p-1 text-faint hover:text-danger"
+                          title="Delete session"
+                          aria-label="Delete session"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

@@ -41,6 +41,7 @@ export interface FocusSession {
   durationMinutes: number;
   targetMinutes: number;
   subject?: string;
+  category?: 'focus' | 'life'; // defaults to 'focus'; 'life' never counts toward Focus Score or streaks
   taskId?: string;
   taskTitle?: string;
   note: string;
@@ -58,6 +59,7 @@ export interface DailyLog {
   didToday: DidTodayItem[];
   notes: string;
   focusGoalMinutes: number;
+  hourlyLogs?: Record<string, string>; // '00'..'23' -> quick hourly note
 }
 
 export interface CalendarEvent {

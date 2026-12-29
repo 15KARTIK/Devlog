@@ -179,11 +179,21 @@ export function mergeDiaryData(
         inc.focusGoalMinutes ||
         local.preferences.defaultDailyFocusGoalMinutes;
 
+      const combinedHourly: Record<string, string> = {
+        ...(inc.hourlyLogs || {}),
+        ...(loc.hourlyLogs || {}),
+      };
+      const hasHourly = Object.keys(combinedHourly).length > 0;
+      if (inc.hourlyLogs && !loc.hourlyLogs) {
+        changed = true;
+      }
+
       mergedLogs[dateKey] = {
         date: dateKey,
         didToday: combinedDid,
         notes,
         focusGoalMinutes,
+        ...(hasHourly ? {hourlyLogs: combinedHourly} : {}),
       };
       if (changed) summary.logsMerged += 1;
     }

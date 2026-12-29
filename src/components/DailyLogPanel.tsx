@@ -1,8 +1,12 @@
 import React, {useState} from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   CalendarDays,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   FileDown,
   Lock,
   Play,
@@ -13,11 +17,26 @@ import {useDiary} from '../context/DiaryContext';
 import {
   addDays,
   EDIT_LOCK_DAYS,
+  formatHourLabel,
   formatHumanDate,
   formatMinutes,
   getTodayKey,
+  isCountedFocusSession,
   isDateLocked,
 } from '../utils/dateUtils';
+
+const DAY_HOURS = Array.from({length: 18}, (_, i) => i + 6); // 6 AM - 11 PM
+const ALL_HOURS = Array.from({length: 24}, (_, i) => i);
+const LIFE_TAG_SUGGESTIONS = [
+  'Exercise',
+  'Walk',
+  'Sports',
+  'Music',
+  'Hobby',
+  'Family',
+  'Rest',
+];
+const FOCUS_TAG_SUGGESTIONS = ['Coding', 'DSA', 'Study', 'Reading', 'Revision'];
 
 interface DailyLogPanelProps {
   dateKey: string;
@@ -35,6 +54,9 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
     deleteDidTodayItem,
     updateDayNotes,
     updateDayFocusGoal,
+    updateDayHourlyLog,
+    addManualFocusSession,
+    toggleFocusSessionCategory,
     moveFocusSessionDate,
     deleteFocusSession,
     exportDayMarkdown,
@@ -44,12 +66,34 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
   const [didInput, setDidInput] = useState('');
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
+  const [showQuickLog, setShowQuickLog] = useState(false);
+  const [quickCategory, setQuickCategory] = useState<'focus' | 'life'>('life');
+  const [quickMinutes, setQuickMinutes] = useState('30');
+  const [quickTag, setQuickTag] = useState('');
+  const [quickNote, setQuickNote] = useState('');
+  const [hourlyOpen, setHourlyOpen] = useState(false);
+  const [showAllHours, setShowAllHours] = useState(false);
 
   const summary = getSummaryForDate(dateKey);
   const log = data.dailyLogs[dateKey];
   const sessions = data.focusSessions.filter(
     (s) => s.date === dateKey && s.completed,
   );
+  const focusSessions = sessions.filter(isCountedFocusSession);
+  const lifeSessions = sessions.filter((s) => s.category === 'life');
+  const lifeMinutes = lifeSessions.reduce(
+    (sum, s) => sum + s.durationMinutes,
+    0,
+  );
+  const hourlyLogs = log?.hourlyLogs || {};
+  const loggedHourCount = Object.values(hourlyLogs).filter(
+    (val) => val && val.trim().length > 0,
+  ).length;
+  const hasEarlyHourLogs = [0, 1, 2, 3, 4, 5].some((h) => {
+    const k = String(h).padStart(2, '0');
+    return Boolean(hourlyLogs[k] && hourlyLogs[k].trim().length > 0);
+  });
+  const visibleHours = showAllHours ? ALL_HOURS : DAY_HOURS;
   const events = data.calendarEvents.filter((e) => e.date === dateKey);
   const isToday = dateKey === getTodayKey();
   const isLocked = isDateLocked(dateKey);
@@ -68,6 +112,23 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
       updateDayFocusGoal(dateKey, num);
     }
     setEditingGoal(false);
+  };
+
+  const handleQuickLogSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLocked) return;
+    const mins = Number(quickMinutes);
+    if (!Number.isFinite(mins) || mins < 1) return;
+    addManualFocusSession({
+      date: dateKey,
+      durationMinutes: mins,
+      subject: quickTag.trim() || undefined,
+      note: quickNote.trim(),
+      category: quickCategory,
+    });
+    setQuickNote('');
+    setQuickTag('');
+    setShowQuickLog(false);
   };
 
   return (
@@ -158,23 +219,137 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
           />
         </div>
 
-        <div className="mt-2 flex items-center justify-between text-xs text-muted">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <span className="font-mono tabular-nums">
             {summary.sessionCount} focus session
-            {summary.sessionCount === 1 ? '' : 's'} · {summary.completedTasksCount}{' '}
-            task{summary.completedTasksCount === 1 ? '' : 's'} done
+            {summary.sessionCount === 1 ? '' : 's'}
+            {lifeMinutes > 0 && (
+              <span className="text-amber">
+                {' '}
+                · {formatMinutes(lifeMinutes)} life
+              </span>
+            )}{' '}
+            · {summary.completedTasksCount} task
+            {summary.completedTasksCount === 1 ? '' : 's'} done
           </span>
-          {isToday && (
-            <button
-              type="button"
-              onClick={() => setActiveView('focus')}
-              className="flex items-center gap-1 font-medium text-accent hover:text-accent-hover whitespace-nowrap"
-            >
-              <Play className="h-3 w-3" />
-              <span>Start Focus</span>
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => setShowQuickLog((prev) => !prev)}
+                className="flex items-center gap-1 font-medium text-muted transition-colors hover:text-ink whitespace-nowrap"
+              >
+                <Plus className="h-3 w-3" />
+                <span>{showQuickLog ? 'Close Log' : 'Log Time'}</span>
+              </button>
+            )}
+            {isToday && (
+              <button
+                type="button"
+                onClick={() => setActiveView('focus')}
+                className="flex items-center gap-1 font-medium text-accent hover:text-accent-hover whitespace-nowrap"
+              >
+                <Play className="h-3 w-3" />
+                <span>Start Focus</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Inline Quick Log Time (Focus vs Life Activity) */}
+        {showQuickLog && !isLocked && (
+          <form
+            onSubmit={handleQuickLogSubmit}
+            className="mt-3 space-y-2.5 rounded-md border border-line bg-canvas p-3"
+          >
+            <div className="grid grid-cols-2 gap-1 rounded-md border border-line bg-surface p-0.5">
+              <button
+                type="button"
+                onClick={() => setQuickCategory('focus')}
+                className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  quickCategory === 'focus'
+                    ? 'bg-canvas text-ink'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Focus / Study
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickCategory('life')}
+                className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  quickCategory === 'life'
+                    ? 'bg-canvas text-amber'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Life / Activity
+              </button>
+            </div>
+            <p className="text-[11px] text-faint">
+              {quickCategory === 'focus'
+                ? 'Adds to today’s Focus Score & study streak.'
+                : 'Logged separately — won’t affect Focus Score or streak.'}
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                max={480}
+                value={quickMinutes}
+                onChange={(e) => setQuickMinutes(e.target.value)}
+                className="w-16 rounded-md border border-line bg-surface px-2 py-1.5 font-mono text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
+                aria-label="Duration in minutes"
+              />
+              <span className="text-xs text-muted">min</span>
+              <input
+                type="text"
+                list={
+                  quickCategory === 'life'
+                    ? `life-tags-${dateKey}`
+                    : `focus-tags-${dateKey}`
+                }
+                value={quickTag}
+                onChange={(e) => setQuickTag(e.target.value)}
+                placeholder={
+                  quickCategory === 'life'
+                    ? 'e.g., Exercise, Walk'
+                    : 'e.g., Coding, DSA'
+                }
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <datalist id={`life-tags-${dateKey}`}>
+                {LIFE_TAG_SUGGESTIONS.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+              <datalist id={`focus-tags-${dateKey}`}>
+                {FOCUS_TAG_SUGGESTIONS.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={quickNote}
+                onChange={(e) => setQuickNote(e.target.value)}
+                placeholder={
+                  quickCategory === 'life'
+                    ? 'Short note (optional, e.g., evening run)'
+                    : 'Short note (optional)'
+                }
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="shrink-0 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover whitespace-nowrap"
+              >
+                {quickCategory === 'life' ? 'Add Life' : 'Add Focus'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* What I Did Today */}
@@ -241,6 +416,75 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
         )}
       </div>
 
+      {/* Collapsible Quick Hourly Check-In */}
+      <div className="border-t border-line pt-4">
+        <button
+          type="button"
+          onClick={() => setHourlyOpen((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <Clock className="h-3.5 w-3.5 text-muted" />
+            <span>Hourly Check-In</span>
+            <span className="font-mono text-[11px] font-normal text-faint">
+              {loggedHourCount > 0 ? `${loggedHourCount}h logged` : 'optional'}
+            </span>
+          </span>
+          {hourlyOpen ? (
+            <ChevronUp className="h-3.5 w-3.5 text-muted" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-muted" />
+          )}
+        </button>
+
+        {hourlyOpen && (
+          <div className="mt-3 space-y-1.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] text-faint">
+                Jot what you did each hour (study, gym, rest, etc.).
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAllHours((prev) => !prev)}
+                className="shrink-0 font-mono text-[11px] text-accent hover:underline whitespace-nowrap"
+              >
+                {showAllHours
+                  ? '6 AM–11 PM'
+                  : hasEarlyHourLogs
+                    ? 'Show all 24h*'
+                    : 'All 24h'}
+              </button>
+            </div>
+            <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+              {visibleHours.map((h) => {
+                const hourKey = String(h).padStart(2, '0');
+                return (
+                  <div key={hourKey} className="flex items-center gap-2">
+                    <label
+                      htmlFor={`hour-${dateKey}-${hourKey}`}
+                      className="w-12 shrink-0 text-right font-mono text-[11px] tabular-nums text-faint"
+                    >
+                      {formatHourLabel(h)}
+                    </label>
+                    <input
+                      id={`hour-${dateKey}-${hourKey}`}
+                      type="text"
+                      readOnly={isLocked}
+                      value={hourlyLogs[hourKey] || ''}
+                      onChange={(e) =>
+                        updateDayHourlyLog(dateKey, hourKey, e.target.value)
+                      }
+                      placeholder={isLocked ? '—' : ''}
+                      className="min-w-0 flex-1 rounded border border-line bg-canvas px-2.5 py-1 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Calendar Events for this day */}
       {events.length > 0 && (
         <div className="border-t border-line pt-4">
@@ -292,19 +536,22 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
       </div>
 
       {/* Completed Focus Sessions on this Day */}
-      {sessions.length > 0 && (
+      {focusSessions.length > 0 && (
         <div className="border-t border-line pt-4">
-          <h3 className="mb-2 text-xs font-semibold text-ink">
-            Focus Sessions
-          </h3>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-ink">Focus Sessions</h3>
+            <span className="font-mono text-[11px] tabular-nums text-faint">
+              {formatMinutes(summary.focusMinutes)}
+            </span>
+          </div>
           <ul className="divide-y divide-line">
-            {sessions.map((s) => (
+            {focusSessions.map((s) => (
               <li
                 key={s.id}
                 className="group flex items-start justify-between gap-2 py-2 text-xs"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-medium tabular-nums text-heat-3">
                       {s.durationMinutes}m
                     </span>
@@ -320,12 +567,20 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                       <span className="truncate text-ink">{s.taskTitle}</span>
                     )}
                   </div>
-                  {s.note && (
-                    <p className="mt-0.5 text-muted">{s.note}</p>
-                  )}
+                  {s.note && <p className="mt-0.5 text-muted">{s.note}</p>}
                 </div>
                 {!isLocked && (
                   <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => toggleFocusSessionCategory(s.id)}
+                      className="flex items-center gap-0.5 rounded px-1.5 py-1 font-mono text-[10px] text-faint hover:bg-surface-hover hover:text-amber"
+                      title="Move to Life / Activity (excluded from Focus Score)"
+                      aria-label="Move session to Life activity"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>Life</span>
+                    </button>
                     {!isDateLocked(addDays(s.date, -1)) && (
                       <button
                         type="button"
@@ -345,6 +600,84 @@ export const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
                       className="rounded p-1 text-faint hover:text-danger"
                       title="Delete session"
                       aria-label="Delete focus session"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Life & Extracurricular Activities on this Day */}
+      {lifeSessions.length > 0 && (
+        <div className="border-t border-line pt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <span>Life & Activities</span>
+              <span className="font-mono text-[10px] font-normal text-faint">
+                not in Focus Score
+              </span>
+            </h3>
+            <span className="font-mono text-[11px] tabular-nums text-amber">
+              {formatMinutes(lifeMinutes)}
+            </span>
+          </div>
+          <ul className="divide-y divide-line">
+            {lifeSessions.map((s) => (
+              <li
+                key={s.id}
+                className="group flex items-start justify-between gap-2 py-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-medium tabular-nums text-muted">
+                      {s.durationMinutes}m
+                    </span>
+                    <span className="font-mono tabular-nums text-faint">
+                      {s.startTime}–{s.endTime}
+                    </span>
+                    {s.subject && (
+                      <span className="font-mono text-[11px] text-amber">
+                        {s.subject}
+                      </span>
+                    )}
+                  </div>
+                  {s.note && <p className="mt-0.5 text-muted">{s.note}</p>}
+                </div>
+                {!isLocked && (
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => toggleFocusSessionCategory(s.id)}
+                      className="flex items-center gap-0.5 rounded px-1.5 py-1 font-mono text-[10px] text-faint hover:bg-surface-hover hover:text-heat-3"
+                      title="Count in Focus Score & streak"
+                      aria-label="Move activity to Focus session"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>Focus</span>
+                    </button>
+                    {!isDateLocked(addDays(s.date, -1)) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          moveFocusSessionDate(s.id, addDays(s.date, -1))
+                        }
+                        className="rounded p-1 text-faint hover:text-accent"
+                        title="Move to previous day"
+                        aria-label="Move activity to previous day"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteFocusSession(s.id)}
+                      className="rounded p-1 text-faint hover:text-danger"
+                      title="Delete activity"
+                      aria-label="Delete life activity"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

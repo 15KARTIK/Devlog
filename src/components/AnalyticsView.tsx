@@ -1,5 +1,6 @@
 import React, {useMemo, useState} from 'react';
 import {
+  ArrowLeftRight,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   getHeatmapLevelFromMinutes,
   getHeatmapLevelFromScore,
   getTodayKey,
+  isCountedFocusSession,
   isDateLocked,
   parseDateKey,
 } from '../utils/dateUtils';
@@ -53,6 +55,7 @@ export const AnalyticsView: React.FC = () => {
     selectedDate,
     setSelectedDate,
     updateFocusSessionSubject,
+    toggleFocusSessionCategory,
   } = useDiary();
 
   const [dayModalOpen, setDayModalOpen] = useState(false);
@@ -126,6 +129,9 @@ export const AnalyticsView: React.FC = () => {
   );
 
   const [subjectRange, setSubjectRange] = useState<'7d' | '30d' | 'all'>('30d');
+  const [subjectCategory, setSubjectCategory] = useState<
+    'focus' | 'life' | 'all'
+  >('focus');
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState('');
@@ -156,9 +162,14 @@ export const AnalyticsView: React.FC = () => {
         sessions: FocusSession[];
       }
     >();
+    let lifeMinutesInRange = 0;
     data.focusSessions.forEach((s) => {
       if (!s.completed) return;
       if (cutoff && s.date < cutoff) return;
+      const isLife = s.category === 'life';
+      if (isLife) lifeMinutesInRange += s.durationMinutes;
+      if (subjectCategory === 'focus' && !isCountedFocusSession(s)) return;
+      if (subjectCategory === 'life' && !isLife) return;
       const raw = s.subject?.trim() || '';
       const normKey = raw ? raw.toLowerCase() : '__untagged__';
       const displayLabel = raw || 'Untagged';
@@ -236,8 +247,9 @@ export const AnalyticsView: React.FC = () => {
       untaggedCount,
       topSubject,
       taggedSubjectCount,
+      lifeMinutesInRange,
     };
-  }, [data.focusSessions, subjectRange, today]);
+  }, [data.focusSessions, subjectRange, subjectCategory, today]);
 
   const handleSaveSessionTag = (sessionId: string, nextSubject: string) => {
     updateFocusSessionSubject(sessionId, nextSubject);
@@ -773,31 +785,65 @@ export const AnalyticsView: React.FC = () => {
               Hours by Subject
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              Click any subject to inspect its sessions, or re-tag untagged
-              sessions directly here.
+              Click any subject to inspect its sessions, re-tag subjects, or
+              move sessions between Focus and Life.
+              {subjectCategory === 'focus' &&
+                subjectBreakdown.lifeMinutesInRange > 0 && (
+                  <span className="ml-1 text-amber">
+                    ({formatMinutes(subjectBreakdown.lifeMinutesInRange)} life
+                    excluded)
+                  </span>
+                )}
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
-            {(['7d', '30d', 'all'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setSubjectRange(r)}
-                className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
-                  subjectRange === r
-                    ? 'bg-surface text-ink'
-                    : 'text-muted hover:text-ink'
-                }`}
-              >
-                {r === 'all' ? 'All' : r}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
+              {(
+                [
+                  {key: 'focus', label: 'Focus'},
+                  {key: 'life', label: 'Life'},
+                  {key: 'all', label: 'All'},
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setSubjectCategory(c.key)}
+                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
+                    subjectCategory === c.key
+                      ? c.key === 'life'
+                        ? 'bg-surface text-amber'
+                        : 'bg-surface text-ink'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
+              {(['7d', '30d', 'all'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setSubjectRange(r)}
+                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
+                    subjectRange === r
+                      ? 'bg-surface text-ink'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {r === 'all' ? 'All' : r}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         {subjectBreakdown.list.length === 0 ? (
           <p className="mt-4 text-xs text-faint">
-            No focus sessions recorded in this period yet.
+            No {subjectCategory === 'life' ? 'life activity' : 'focus'} sessions
+            recorded in this period yet.
           </p>
         ) : (
           <div className="mt-4 space-y-5">
@@ -962,9 +1008,20 @@ export const AnalyticsView: React.FC = () => {
                                     >
                                       {formatHumanDate(s.date, false)}
                                     </button>
-                                    <span className="font-mono font-semibold tabular-nums text-heat-3">
+                                    <span
+                                      className={`font-mono font-semibold tabular-nums ${
+                                        s.category === 'life'
+                                          ? 'text-muted'
+                                          : 'text-heat-3'
+                                      }`}
+                                    >
                                       {s.durationMinutes}m
                                     </span>
+                                    {s.category === 'life' && (
+                                      <span className="rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                                        Life
+                                      </span>
+                                    )}
                                     <span className="font-mono tabular-nums text-faint">
                                       {s.startTime}–{s.endTime}
                                     </span>
@@ -1027,19 +1084,46 @@ export const AnalyticsView: React.FC = () => {
                                         </button>
                                       </form>
                                     ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingSessionId(s.id);
-                                          setTagDraft(s.subject || '');
-                                        }}
-                                        className="flex items-center gap-1 rounded border border-line bg-canvas px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent hover:text-ink whitespace-nowrap"
-                                      >
-                                        <Tag className="h-3 w-3" />
-                                        <span>
-                                          {s.subject ? 'Edit tag' : 'Tag subject'}
-                                        </span>
-                                      </button>
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            toggleFocusSessionCategory(s.id)
+                                          }
+                                          className={`flex items-center gap-1 rounded border border-line bg-canvas px-2 py-1 text-[11px] text-muted transition-colors whitespace-nowrap ${
+                                            s.category === 'life'
+                                              ? 'hover:border-heat-3 hover:text-heat-3'
+                                              : 'hover:border-amber hover:text-amber'
+                                          }`}
+                                          title={
+                                            s.category === 'life'
+                                              ? 'Move to Focus (counts in Focus Score & streak)'
+                                              : 'Move to Life (excluded from Focus Score & streak)'
+                                          }
+                                        >
+                                          <ArrowLeftRight className="h-3 w-3" />
+                                          <span>
+                                            {s.category === 'life'
+                                              ? 'Move to Focus'
+                                              : 'Move to Life'}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingSessionId(s.id);
+                                            setTagDraft(s.subject || '');
+                                          }}
+                                          className="flex items-center gap-1 rounded border border-line bg-canvas px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent hover:text-ink whitespace-nowrap"
+                                        >
+                                          <Tag className="h-3 w-3" />
+                                          <span>
+                                            {s.subject
+                                              ? 'Edit tag'
+                                              : 'Tag subject'}
+                                          </span>
+                                        </button>
+                                      </div>
                                     )}
                                   </div>
                                 )}

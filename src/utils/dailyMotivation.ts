@@ -19,7 +19,7 @@ function getDaySeed(dateKey: string): number {
 }
 
 export function formatQuoteLine(q: InspiringQuote): string {
-  return q.author ? `“${q.text}” — ${q.author}` : q.text;
+  return q.text;
 }
 
 export function getRandomQuoteIndex(excludeIndex?: number): number {

@@ -108,7 +108,11 @@ interface DiaryContextValue {
 
   // Focus Sessions & Live Timer
   timer: ActiveTimerState;
-  setTimerMode: (mode: 'focus' | 'break', customMinutes?: number) => void;
+  setTimerMode: (
+    mode: 'focus' | 'break' | 'stopwatch',
+    customMinutes?: number,
+    autoStart?: boolean,
+  ) => void;
   setTimerDuration: (minutes: number) => void;
   setTimerLinkedTask: (taskId?: string) => void;
   setTimerSubject: (subject: string) => void;
@@ -131,6 +135,7 @@ interface DiaryContextValue {
   addHabit: (name: string) => void;
   deleteHabit: (id: string) => void;
   toggleHabitForDate: (habitId: string, dateKey: string) => void;
+  toggleHabitSlipForDate: (habitId: string, dateKey: string) => void;
   addRevision: (input: {
     topic: string;
     subject?: string;
@@ -342,6 +347,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     data.calendarEvents,
     data.habits,
     data.habitLogs,
+    data.habitSlips,
     data.revisions,
     data.weeklyReviews,
     data.goals,
@@ -635,10 +641,18 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     [pushToast],
   );
 
-  // Live timer ticking using exact endTimestamp delta
+  // Live timer ticking using exact endTimestamp delta (counts down for focus/break, up for stopwatch)
   useEffect(() => {
     if (timer.status !== 'running' || !timer.endTimestamp) return;
     const interval = window.setInterval(() => {
+      if (timer.mode === 'stopwatch') {
+        const elapsed = Math.max(
+          0,
+          Math.floor((Date.now() - timer.endTimestamp!) / 1000),
+        );
+        setTimer((prev) => ({...prev, remainingSeconds: elapsed}));
+        return;
+      }
       const remaining = Math.ceil((timer.endTimestamp! - Date.now()) / 1000);
       if (remaining <= 0) {
         window.clearInterval(interval);
@@ -717,7 +731,23 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   ]);
 
   const setTimerMode = useCallback(
-    (mode: 'focus' | 'break', customMinutes?: number) => {
+    (
+      mode: 'focus' | 'break' | 'stopwatch',
+      customMinutes?: number,
+      autoStart = false,
+    ) => {
+      if (mode === 'stopwatch') {
+        setTimer((prev) => ({
+          ...prev,
+          mode: 'stopwatch',
+          status: autoStart ? 'running' : 'idle',
+          durationMinutes: 0,
+          remainingSeconds: 0,
+          endTimestamp: autoStart ? Date.now() : null,
+          startedAtIso: autoStart ? new Date().toISOString() : null,
+        }));
+        return;
+      }
       const prefs = dataRef.current.preferences;
       const mins = customMinutes
         ? Math.max(1, Math.min(240, Math.round(customMinutes)))
@@ -727,11 +757,11 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       setTimer((prev) => ({
         ...prev,
         mode,
-        status: 'idle',
+        status: autoStart ? 'running' : 'idle',
         durationMinutes: mins,
         remainingSeconds: mins * 60,
-        endTimestamp: null,
-        startedAtIso: null,
+        endTimestamp: autoStart ? Date.now() + mins * 60 * 1000 : null,
+        startedAtIso: autoStart ? new Date().toISOString() : null,
       }));
     },
     [],
@@ -784,6 +814,16 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
 
   const startTimer = useCallback(() => {
     setTimer((prev) => {
+      if (prev.mode === 'stopwatch') {
+        const elapsed = Math.max(0, prev.remainingSeconds);
+        return {
+          ...prev,
+          status: 'running',
+          remainingSeconds: elapsed,
+          endTimestamp: Date.now() - elapsed * 1000,
+          startedAtIso: prev.startedAtIso || new Date().toISOString(),
+        };
+      }
       const secs =
         prev.remainingSeconds > 0
           ? prev.remainingSeconds
@@ -801,6 +841,18 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   const pauseTimer = useCallback(() => {
     setTimer((prev) => {
       if (prev.status !== 'running' || !prev.endTimestamp) return prev;
+      if (prev.mode === 'stopwatch') {
+        const elapsed = Math.max(
+          0,
+          Math.floor((Date.now() - prev.endTimestamp) / 1000),
+        );
+        return {
+          ...prev,
+          status: 'paused',
+          remainingSeconds: elapsed,
+          endTimestamp: null,
+        };
+      }
       const remaining = Math.max(
         1,
         Math.ceil((prev.endTimestamp - Date.now()) / 1000),
@@ -818,7 +870,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     setTimer((prev) => ({
       ...prev,
       status: 'idle',
-      remainingSeconds: prev.durationMinutes * 60,
+      remainingSeconds: prev.mode === 'stopwatch' ? 0 : prev.durationMinutes * 60,
       endTimestamp: null,
       startedAtIso: null,
     }));
@@ -835,6 +887,37 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         remainingSeconds: focusMins * 60,
         endTimestamp: null,
         startedAtIso: null,
+      }));
+      return;
+    }
+    if (timer.mode === 'stopwatch') {
+      const elapsedSeconds =
+        timer.status === 'running' && timer.endTimestamp
+          ? Math.max(0, Math.floor((Date.now() - timer.endTimestamp) / 1000))
+          : Math.max(0, timer.remainingSeconds);
+      if (elapsedSeconds < 1) {
+        pushToast('Start the stopwatch first to record focus time', 'default');
+        return;
+      }
+      const minutesToLog = Math.max(1, Math.round(elapsedSeconds / 60));
+      logCompletedSession(
+        minutesToLog,
+        minutesToLog,
+        timer.startedAtIso,
+        timer.linkedTaskId,
+        timer.sessionNote,
+        timer.subject,
+      );
+      if (dataRef.current.preferences.soundEnabled !== false) {
+        playChime('focus-done');
+      }
+      setTimer((prev) => ({
+        ...prev,
+        status: 'idle',
+        remainingSeconds: 0,
+        endTimestamp: null,
+        startedAtIso: null,
+        sessionNote: '',
       }));
       return;
     }
@@ -860,7 +943,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       startedAtIso: null,
       sessionNote: '',
     }));
-  }, [timer, logCompletedSession]);
+  }, [timer, logCompletedSession, pushToast]);
 
   const addManualFocusSession = useCallback(
     (input: {
@@ -940,10 +1023,16 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
         const filtered = ids.filter((hid) => hid !== id);
         if (filtered.length > 0) nextLogs[dk] = filtered;
       });
+      const nextSlips: Record<string, string[]> = {};
+      Object.entries(prev.habitSlips || {}).forEach(([dk, ids]) => {
+        const filtered = ids.filter((hid) => hid !== id);
+        if (filtered.length > 0) nextSlips[dk] = filtered;
+      });
       return {
         ...prev,
         habits: (prev.habits || []).filter((h) => h.id !== id),
         habitLogs: nextLogs,
+        habitSlips: nextSlips,
       };
     });
   }, []);
@@ -955,15 +1044,51 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       const nextIds = has
         ? existing.filter((id) => id !== habitId)
         : [...existing, habitId];
+      const existingSlips = (prev.habitSlips || {})[dateKey] || [];
+      const nextSlips = has
+        ? existingSlips
+        : existingSlips.filter((id) => id !== habitId);
       return {
         ...prev,
         habitLogs: {
           ...(prev.habitLogs || {}),
           [dateKey]: nextIds,
         },
+        habitSlips: {
+          ...(prev.habitSlips || {}),
+          [dateKey]: nextSlips,
+        },
       };
     });
   }, []);
+
+  const toggleHabitSlipForDate = useCallback(
+    (habitId: string, dateKey: string) => {
+      setData((prev) => {
+        const existingSlips = (prev.habitSlips || {})[dateKey] || [];
+        const has = existingSlips.includes(habitId);
+        const nextSlips = has
+          ? existingSlips.filter((id) => id !== habitId)
+          : [...existingSlips, habitId];
+        const existingLogs = (prev.habitLogs || {})[dateKey] || [];
+        const nextLogs = has
+          ? existingLogs
+          : existingLogs.filter((id) => id !== habitId);
+        return {
+          ...prev,
+          habitLogs: {
+            ...(prev.habitLogs || {}),
+            [dateKey]: nextLogs,
+          },
+          habitSlips: {
+            ...(prev.habitSlips || {}),
+            [dateKey]: nextSlips,
+          },
+        };
+      });
+    },
+    [],
+  );
 
   // Spaced-Repetition Revision Queue (1, 3, 7, 21 days)
   const addRevision = useCallback(
@@ -1394,6 +1519,10 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
             parsed.habitLogs && typeof parsed.habitLogs === 'object'
               ? parsed.habitLogs
               : {},
+          habitSlips:
+            parsed.habitSlips && typeof parsed.habitSlips === 'object'
+              ? parsed.habitSlips
+              : {},
           revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
           weeklyReviews:
             parsed.weeklyReviews && typeof parsed.weeklyReviews === 'object'
@@ -1515,6 +1644,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     addHabit,
     deleteHabit,
     toggleHabitForDate,
+    toggleHabitSlipForDate,
     addRevision,
     markRevisionDone,
     deleteRevision,

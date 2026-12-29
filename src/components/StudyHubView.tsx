@@ -7,6 +7,7 @@ import {
   Plus,
   Target,
   Trash2,
+  X,
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import {
@@ -39,6 +40,7 @@ export const StudyHubView: React.FC = () => {
     deleteGoal,
     saveWeeklyReview,
     toggleHabitForDate,
+    toggleHabitSlipForDate,
   } = useDiary();
 
   const today = getTodayKey();
@@ -531,8 +533,11 @@ export const StudyHubView: React.FC = () => {
                 Weekly Habits (Mon – Sun)
               </h3>
               <p className="mt-0.5 text-[11px] text-muted">
-                Synced directly with the Daily Habits checklist in My Day. Click
-                any box to toggle.
+                Click to cycle: <span className="text-heat-3">✓ maintained</span>
+                {' · '}
+                <span className="text-danger">✕ slipped</span>
+                {' · '}
+                empty.
               </p>
             </div>
             {(data.habits || []).length > 0 && (() => {
@@ -600,6 +605,7 @@ export const StudyHubView: React.FC = () => {
                 <tbody className="divide-y divide-line">
                   {(data.habits || []).map((h) => {
                     const logs = data.habitLogs || {};
+                    const slips = data.habitSlips || {};
                     const weekDays = Array.from({length: 7}, (_, i) =>
                       addDays(weekStart, i),
                     );
@@ -613,20 +619,39 @@ export const StudyHubView: React.FC = () => {
                         </td>
                         {weekDays.map((dk) => {
                           const done = (logs[dk] || []).includes(h.id);
+                          const slipped = (slips[dk] || []).includes(h.id);
+                          const handleCycle = () => {
+                            if (!done && !slipped) {
+                              toggleHabitForDate(h.id, dk);
+                            } else if (done) {
+                              toggleHabitSlipForDate(h.id, dk);
+                            } else {
+                              toggleHabitSlipForDate(h.id, dk);
+                            }
+                          };
                           return (
                             <td key={dk} className="py-2 text-center">
                               <button
                                 type="button"
-                                onClick={() => toggleHabitForDate(h.id, dk)}
+                                onClick={handleCycle}
                                 className={`mx-auto flex h-5 w-5 items-center justify-center rounded border transition-colors ${
                                   done
                                     ? 'border-heat-3 bg-heat-3 text-white'
-                                    : 'border-line bg-surface hover:border-accent'
+                                    : slipped
+                                      ? 'border-danger bg-danger text-white'
+                                      : 'border-line bg-surface hover:border-accent'
                                 }`}
-                                title={`${h.name} on ${formatHumanDate(dk, false)}`}
-                                aria-label={`Toggle ${h.name} on ${dk}`}
+                                title={`${h.name} on ${formatHumanDate(dk, false)} — ${
+                                  done
+                                    ? 'Maintained (click to mark slipped)'
+                                    : slipped
+                                      ? 'Slipped (click to clear)'
+                                      : 'Empty (click to mark maintained)'
+                                }`}
+                                aria-label={`Cycle ${h.name} on ${dk}`}
                               >
                                 {done && <Check className="h-3 w-3" />}
+                                {slipped && <X className="h-3 w-3" />}
                               </button>
                             </td>
                           );

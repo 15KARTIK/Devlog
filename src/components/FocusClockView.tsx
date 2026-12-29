@@ -81,12 +81,15 @@ export const FocusClockView: React.FC = () => {
   const [editingGoal, setEditingGoal] = useState(false);
 
   const isBreak = timer.mode === 'break';
+  const isStopwatch = timer.mode === 'stopwatch';
   const presets = isBreak ? BREAK_PRESETS : FOCUS_PRESETS;
   const totalSeconds = Math.max(1, timer.durationMinutes * 60);
-  const progress = Math.min(
-    1,
-    Math.max(0, (totalSeconds - timer.remainingSeconds) / totalSeconds),
-  );
+  const progress = isStopwatch
+    ? 1
+    : Math.min(
+        1,
+        Math.max(0, (totalSeconds - timer.remainingSeconds) / totalSeconds),
+      );
 
   // SVG Ring geometry
   const radius = 112;
@@ -98,7 +101,11 @@ export const FocusClockView: React.FC = () => {
     const num = Number(customMinutes);
     const max = isBreak ? 60 : 240;
     if (Number.isFinite(num) && num >= 1 && num <= max) {
-      setTimerDuration(num);
+      if (isStopwatch) {
+        setTimerMode('focus', num);
+      } else {
+        setTimerDuration(num);
+      }
     }
   };
 
@@ -260,11 +267,15 @@ export const FocusClockView: React.FC = () => {
                 type="button"
                 disabled={timer.status === 'running'}
                 onClick={() => {
-                  setTimerDuration(mins);
+                  if (isStopwatch) {
+                    setTimerMode('focus', mins);
+                  } else {
+                    setTimerDuration(mins);
+                  }
                   setCustomMinutes(String(mins));
                 }}
                 className={`rounded-md border px-3 py-1.5 font-mono text-xs tabular-nums transition-colors disabled:opacity-50 whitespace-nowrap ${
-                  timer.durationMinutes === mins
+                  !isStopwatch && timer.durationMinutes === mins
                     ? isBreak
                       ? 'border-amber bg-amber/10 font-medium text-amber'
                       : 'border-accent bg-accent/10 font-medium text-accent'
@@ -275,28 +286,47 @@ export const FocusClockView: React.FC = () => {
               </button>
             ))}
 
-            <form
-              onSubmit={handleApplyCustomDuration}
-              className="ml-1 flex items-center gap-1"
-            >
-              <input
-                type="number"
-                min={1}
-                max={isBreak ? 60 : 240}
-                disabled={timer.status === 'running'}
-                value={customMinutes}
-                onChange={(e) => setCustomMinutes(e.target.value)}
-                className="w-16 rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-xs tabular-nums text-ink focus:border-accent focus:outline-none disabled:opacity-50"
-                aria-label="Custom minutes"
-              />
+            {!isBreak && (
               <button
-                type="submit"
+                type="button"
                 disabled={timer.status === 'running'}
-                className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-muted hover:text-ink disabled:opacity-50 whitespace-nowrap"
+                onClick={() => setTimerMode('stopwatch', undefined, true)}
+                className={`flex items-center gap-1 rounded-md border px-3 py-1.5 font-mono text-xs tabular-nums transition-colors disabled:opacity-50 whitespace-nowrap ${
+                  isStopwatch
+                    ? 'border-heat-3 bg-heat-3/15 font-medium text-heat-3'
+                    : 'border-heat-3/50 bg-canvas text-heat-3 hover:border-heat-3 hover:bg-heat-3/10'
+                }`}
+                title="Start an open-ended stopwatch from 0:00 and log exact minutes when you stop"
               >
-                Set
+                <Play className="h-3 w-3" />
+                <span>Start 0:00</span>
               </button>
-            </form>
+            )}
+
+            {!isStopwatch && (
+              <form
+                onSubmit={handleApplyCustomDuration}
+                className="ml-1 flex items-center gap-1"
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={isBreak ? 60 : 240}
+                  disabled={timer.status === 'running'}
+                  value={customMinutes}
+                  onChange={(e) => setCustomMinutes(e.target.value)}
+                  className="w-16 rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-xs tabular-nums text-ink focus:border-accent focus:outline-none disabled:opacity-50"
+                  aria-label="Custom minutes"
+                />
+                <button
+                  type="submit"
+                  disabled={timer.status === 'running'}
+                  className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-muted hover:text-ink disabled:opacity-50 whitespace-nowrap"
+                >
+                  Set
+                </button>
+              </form>
+            )}
           </div>
 
           {/* Circular Progress Clock */}
@@ -326,7 +356,13 @@ export const FocusClockView: React.FC = () => {
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
-                className="transition-[stroke-dashoffset] duration-300"
+                className={
+                  isStopwatch && timer.status === 'running'
+                    ? 'opacity-90 transition-opacity duration-300'
+                    : isStopwatch
+                      ? 'opacity-40 transition-opacity duration-300'
+                      : 'transition-[stroke-dashoffset] duration-300'
+                }
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -337,14 +373,20 @@ export const FocusClockView: React.FC = () => {
                 {timer.status === 'running'
                   ? isBreak
                     ? 'Break in progress'
-                    : timer.subject
-                      ? `Focusing · ${timer.subject}`
-                      : 'Focus in progress'
+                    : isStopwatch
+                      ? timer.subject
+                        ? `Counting up · ${timer.subject}`
+                        : 'Counting up · stop to log'
+                      : timer.subject
+                        ? `Focusing · ${timer.subject}`
+                        : 'Focus in progress'
                   : timer.status === 'paused'
                     ? 'Paused'
                     : isBreak
                       ? `${timer.durationMinutes} min break`
-                      : `${timer.durationMinutes} min target`}
+                      : isStopwatch
+                        ? 'Stopwatch · start from 0:00'
+                        : `${timer.durationMinutes} min target`}
               </span>
             </div>
           </div>
@@ -392,7 +434,13 @@ export const FocusClockView: React.FC = () => {
               className="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-hover whitespace-nowrap"
             >
               <Check className="h-4 w-4 text-heat-3" />
-              <span>{isBreak ? 'End Break' : 'Finish & Log'}</span>
+              <span>
+                {isBreak
+                  ? 'End Break'
+                  : isStopwatch
+                    ? 'Stop & Log'
+                    : 'Finish & Log'}
+              </span>
             </button>
           </div>
 

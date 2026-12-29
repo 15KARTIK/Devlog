@@ -46,6 +46,8 @@ export function normalizeDiaryData(raw: Partial<DiaryData>): DiaryData {
     habits: Array.isArray(raw.habits) ? raw.habits : [],
     habitLogs:
       raw.habitLogs && typeof raw.habitLogs === 'object' ? raw.habitLogs : {},
+    habitSlips:
+      raw.habitSlips && typeof raw.habitSlips === 'object' ? raw.habitSlips : {},
     revisions: Array.isArray(raw.revisions) ? raw.revisions : [],
     weeklyReviews:
       raw.weeklyReviews && typeof raw.weeklyReviews === 'object'
@@ -223,6 +225,22 @@ export function mergeDiaryData(
     if (union.size > 0) mergedHabitLogs[dk] = Array.from(union);
   });
 
+  // Merge habitSlips per dateKey as union (excluding any id marked maintained)
+  const mergedHabitSlips: Record<string, string[]> = {};
+  const allSlipDates = new Set<string>([
+    ...Object.keys(local.habitSlips || {}),
+    ...Object.keys(incoming.habitSlips || {}),
+  ]);
+  allSlipDates.forEach((dk) => {
+    const maintained = new Set<string>(mergedHabitLogs[dk] || []);
+    const union = new Set<string>([
+      ...((local.habitSlips || {})[dk] || []),
+      ...((incoming.habitSlips || {})[dk] || []),
+    ]);
+    maintained.forEach((id) => union.delete(id));
+    if (union.size > 0) mergedHabitSlips[dk] = Array.from(union);
+  });
+
   // Merge revisions by id (prefer higher stage / later lastReviewedDate)
   const revMap = new Map<string, NonNullable<DiaryData['revisions']>[number]>();
   (local.revisions || []).forEach((r) => revMap.set(r.id, r));
@@ -274,6 +292,7 @@ export function mergeDiaryData(
     calendarEvents: mergedEvents,
     habits: Array.from(habitMap.values()),
     habitLogs: mergedHabitLogs,
+    habitSlips: mergedHabitSlips,
     revisions: Array.from(revMap.values()),
     weeklyReviews: mergedReviews,
     goals: Array.from(goalMap.values()),
@@ -298,6 +317,7 @@ export async function encodeCompactSyncCode(data: DiaryData): Promise<string> {
     calendarEvents: data.calendarEvents,
     habits: data.habits || [],
     habitLogs: data.habitLogs || {},
+    habitSlips: data.habitSlips || {},
     revisions: data.revisions || [],
     weeklyReviews: data.weeklyReviews || {},
     goals: data.goals || [],

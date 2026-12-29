@@ -9,7 +9,6 @@ import {
   Flame,
   Play,
   Plus,
-  RefreshCw,
   Star,
   Target,
   Trash2,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
 import type {Task, TaskListView as TaskListViewType} from '../types';
-import {getDailyMotivation} from '../utils/dailyMotivation';
 import {
   addDays,
   formatHumanDate,
@@ -91,6 +89,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
     addHabit,
     deleteHabit,
     toggleHabitForDate,
+    toggleHabitSlipForDate,
     setTimerLinkedTask,
     setActiveView,
     pushToast,
@@ -105,7 +104,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState('');
-  const [thoughtOffset, setThoughtOffset] = useState(0);
 
   const today = getTodayKey();
   const yesterday = addDays(today, -1);
@@ -121,11 +119,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
       : selectedDate === tomorrow
         ? `Tomorrow · ${formatHumanDate(selectedDate, false)}`
         : formatHumanDate(selectedDate, true);
-
-  const dailyMotivation = useMemo(
-    () => getDailyMotivation(data, thoughtOffset),
-    [data, thoughtOffset],
-  );
 
   const filteredTasks = useMemo(() => {
     let list = data.tasks.filter((t) => {
@@ -195,7 +188,9 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
 
   const habits = data.habits || [];
   const habitLogs = data.habitLogs || {};
+  const habitSlips = data.habitSlips || {};
   const completedHabitsForDay = habitLogs[selectedDate] || [];
+  const slippedHabitsForDay = habitSlips[selectedDate] || [];
   const upcomingGoals = useMemo(() => {
     const todayDate = parseDateKey(today);
     return (data.goals || [])
@@ -366,29 +361,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 </span>
               ))}
             </button>
-          )}
-
-          {/* Daily Motivation / Yesterday's Reflection Banner (My Day - Today only) */}
-          {isMyDay && isViewingToday && (
-            <div className="flex items-start justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3.5">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-heat-3">
-                  {dailyMotivation.context}
-                </p>
-                <p className="mt-1 text-sm leading-relaxed text-ink">
-                  {dailyMotivation.line}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setThoughtOffset((o) => o + 1)}
-                className="mt-0.5 shrink-0 rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-ink"
-                title="Show another thought"
-                aria-label="Show another motivational line"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-            </div>
           )}
 
           {/* Quick Add Task Bar */}
@@ -774,13 +746,15 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
           <div className="min-w-0 space-y-5">
             {/* Daily Life Habits Card */}
             <section className="rounded-lg border border-line bg-surface p-5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">
                     Daily Habits
                   </h2>
-                  <p className="mt-0.5 text-xs text-muted">
-                    Simple life basics with mini streaks.
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    <span className="text-heat-3">✓ Maintained</span>
+                    <span className="mx-1.5 text-faint">·</span>
+                    <span className="text-danger">✕ Slipped</span>
                   </p>
                 </div>
                 {habits.length > 0 && (
@@ -795,34 +769,40 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 <ul className="mt-3 divide-y divide-line">
                   {habits.map((h) => {
                     const done = completedHabitsForDay.includes(h.id);
+                    const slipped = slippedHabitsForDay.includes(h.id);
                     const streak = computeHabitStreak(h.id);
                     return (
                       <li
                         key={h.id}
                         className="group flex items-center justify-between gap-2 py-2"
                       >
-                        <button
-                          type="button"
-                          onClick={() => toggleHabitForDate(h.id, selectedDate)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                        >
-                          <span
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleHabitForDate(h.id, selectedDate)}
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                               done
                                 ? 'border-heat-3 bg-heat-3 text-white'
-                                : 'border-faint hover:border-accent'
+                                : 'border-faint hover:border-heat-3'
                             }`}
+                            title="Maintained / Good (e.g., did not slip)"
+                            aria-label={`Mark ${h.name} as maintained`}
+                            aria-pressed={done}
                           >
                             {done && <Check className="h-3 w-3" />}
-                          </span>
+                          </button>
                           <span
                             className={`truncate text-sm ${
-                              done ? 'text-muted line-through' : 'text-ink'
+                              done
+                                ? 'text-heat-3'
+                                : slipped
+                                  ? 'text-danger line-through'
+                                  : 'text-ink'
                             }`}
                           >
                             {h.name}
                           </span>
-                        </button>
+                        </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           {streak > 0 && (
                             <span className="flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-amber">
@@ -830,6 +810,20 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                               {streak}d
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => toggleHabitSlipForDate(h.id, selectedDate)}
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                              slipped
+                                ? 'border-danger bg-danger text-white'
+                                : 'border-faint hover:border-danger'
+                            }`}
+                            title="Slipped / Did this bad habit today"
+                            aria-label={`Mark ${h.name} as slipped`}
+                            aria-pressed={slipped}
+                          >
+                            {slipped && <X className="h-3 w-3" />}
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteHabit(h.id)}

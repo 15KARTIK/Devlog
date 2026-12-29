@@ -135,7 +135,8 @@ export interface DiaryData {
   dailyLogs: Record<string, DailyLog>;
   calendarEvents: CalendarEvent[];
   habits?: HabitItem[];
-  habitLogs?: Record<string, string[]>; // dateKey -> habit ids completed
+  habitLogs?: Record<string, string[]>; // dateKey -> habit ids maintained (good)
+  habitSlips?: Record<string, string[]>; // dateKey -> habit ids slipped (bad)
   revisions?: RevisionItem[];
   weeklyReviews?: Record<string, WeeklyReview>; // Monday YYYY-MM-DD -> review
   goals?: GoalCountdown[];
@@ -166,7 +167,7 @@ export interface StreakStats {
 }
 
 export interface ActiveTimerState {
-  mode: 'focus' | 'break';
+  mode: 'focus' | 'break' | 'stopwatch';
   status: 'idle' | 'running' | 'paused';
   durationMinutes: number;
   remainingSeconds: number;

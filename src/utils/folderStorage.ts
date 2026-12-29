@@ -48,6 +48,7 @@ export function createEmptyDiaryData(): DiaryData {
     calendarEvents: [],
     habits: [],
     habitLogs: {},
+    habitSlips: {},
     revisions: [],
     weeklyReviews: {},
     goals: [],
@@ -88,6 +89,10 @@ export function loadFromLocalStorage(): DiaryData {
       habitLogs:
         parsed.habitLogs && typeof parsed.habitLogs === 'object'
           ? parsed.habitLogs
+          : {},
+      habitSlips:
+        parsed.habitSlips && typeof parsed.habitSlips === 'object'
+          ? parsed.habitSlips
           : {},
       revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
       weeklyReviews:

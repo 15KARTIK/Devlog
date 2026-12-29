@@ -126,6 +126,7 @@ export interface UserPreferences {
   soundEnabled?: boolean;
   autoBreakEnabled?: boolean;
   breakDurationMinutes?: number;
+  pinnedQuote?: string;
 }
 
 export interface DiaryData {

@@ -16,6 +16,7 @@ import {
   HardDriveDownload,
   Lock,
   Moon,
+  Pin,
   RefreshCw,
   Search,
   Sparkles,
@@ -44,6 +45,8 @@ export const TopTabBar: React.FC = () => {
     desktopSidebarOpen,
     setDesktopSidebarOpen,
     toggleTheme,
+    updatePreferences,
+    pushToast,
     folderHandle,
     folderNeedsReconnect,
     storedFolderName,
@@ -56,6 +59,16 @@ export const TopTabBar: React.FC = () => {
   const [quoteIdx, setQuoteIdx] = useState<number>(() => getRandomQuoteIndex());
   const activeQuote = getQuoteByIndex(quoteIdx);
   const refreshQuote = () => setQuoteIdx((prev) => getRandomQuoteIndex(prev));
+  const isQuotePinned = data.preferences.pinnedQuote === activeQuote.line;
+  const togglePinQuote = () => {
+    if (isQuotePinned) {
+      updatePreferences({pinnedQuote: undefined});
+      pushToast('Removed pinned quote', 'default');
+    } else {
+      updatePreferences({pinnedQuote: activeQuote.line});
+      pushToast('Pinned quote above every section', 'success');
+    }
+  };
 
   const hasPassword = Boolean(
     data.preferences.clearPasswordHash && data.preferences.clearPasswordSalt,
@@ -227,15 +240,42 @@ export const TopTabBar: React.FC = () => {
             >
               “{activeQuote.line}”
             </p>
-            <button
-              type="button"
-              onClick={refreshQuote}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-surface-hover hover:text-ink"
-              title="New inspiring thought"
-              aria-label="Show another inspiring thought"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={togglePinQuote}
+                className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                  isQuotePinned
+                    ? 'bg-canvas text-ink dark:text-white'
+                    : 'text-faint hover:bg-surface-hover hover:text-ink'
+                }`}
+                title={
+                  isQuotePinned
+                    ? 'Pinned above every section (click to remove)'
+                    : 'Add & pin this quote above every section'
+                }
+                aria-label={
+                  isQuotePinned
+                    ? 'Unpin this quote'
+                    : 'Pin this quote across all sections'
+                }
+                aria-pressed={isQuotePinned}
+              >
+                <Pin
+                  className="h-3.5 w-3.5"
+                  fill={isQuotePinned ? 'currentColor' : 'none'}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={refreshQuote}
+                className="flex h-6 w-6 items-center justify-center rounded text-faint transition-colors hover:bg-surface-hover hover:text-ink"
+                title="New inspiring thought"
+                aria-label="Show another inspiring thought"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -363,14 +403,41 @@ export const TopTabBar: React.FC = () => {
               “{activeQuote.line}”
             </p>
           </div>
-          <button
-            type="button"
-            onClick={refreshQuote}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint hover:text-ink"
-            aria-label="Show another inspiring thought"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={togglePinQuote}
+              className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                isQuotePinned
+                  ? 'bg-canvas text-ink dark:text-white'
+                  : 'text-faint hover:text-ink'
+              }`}
+              title={
+                isQuotePinned
+                  ? 'Unpin this quote'
+                  : 'Add & pin this quote above every section'
+              }
+              aria-label={
+                isQuotePinned
+                  ? 'Unpin this quote'
+                  : 'Pin this quote across all sections'
+              }
+              aria-pressed={isQuotePinned}
+            >
+              <Pin
+                className="h-3.5 w-3.5"
+                fill={isQuotePinned ? 'currentColor' : 'none'}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={refreshQuote}
+              className="flex h-6 w-6 items-center justify-center rounded text-faint hover:text-ink"
+              aria-label="Show another inspiring thought"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Chrome-Style Connected Tab Strip */}

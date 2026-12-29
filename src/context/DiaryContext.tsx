@@ -136,6 +136,7 @@ interface DiaryContextValue {
     note?: string;
   }) => void;
   moveFocusSessionDate: (id: string, newDate: string) => void;
+  updateFocusSessionSubject: (id: string, subject: string) => void;
   deleteFocusSession: (id: string) => void;
 
   // Habits, Revisions, Weekly Reviews, Goals & Distractions
@@ -1097,6 +1098,29 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     [pushToast, notifyLocked],
   );
 
+  const updateFocusSessionSubject = useCallback(
+    (id: string, subject: string) => {
+      const existing = dataRef.current.focusSessions.find((s) => s.id === id);
+      if (!existing) return;
+      if (isDateLocked(existing.date)) {
+        notifyLocked(existing.date);
+        return;
+      }
+      const clean = subject.trim();
+      setData((prev) => ({
+        ...prev,
+        focusSessions: prev.focusSessions.map((s) =>
+          s.id === id ? {...s, subject: clean || undefined} : s,
+        ),
+      }));
+      pushToast(
+        clean ? `Tagged session as "${clean}"` : 'Cleared subject tag',
+        'success',
+      );
+    },
+    [notifyLocked, pushToast],
+  );
+
   const deleteFocusSession = useCallback(
     (id: string) => {
       const existing = dataRef.current.focusSessions.find((s) => s.id === id);
@@ -1782,6 +1806,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     finishAndLogTimer,
     addManualFocusSession,
     moveFocusSessionDate,
+    updateFocusSessionSubject,
     deleteFocusSession,
     addHabit,
     deleteHabit,

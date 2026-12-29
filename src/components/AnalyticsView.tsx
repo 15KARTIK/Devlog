@@ -1,6 +1,17 @@
 import React, {useMemo, useState} from 'react';
-import {CalendarDays, Clock, Flame, Target, Trophy} from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Flame,
+  Lock,
+  Tag,
+  Target,
+  Trophy,
+} from 'lucide-react';
 import {useDiary} from '../context/DiaryContext';
+import type {FocusSession} from '../types';
 import {
   addDays,
   buildHeatmapWeeks,
@@ -10,9 +21,21 @@ import {
   getHeatmapLevelFromMinutes,
   getHeatmapLevelFromScore,
   getTodayKey,
+  isDateLocked,
   parseDateKey,
 } from '../utils/dateUtils';
 import {DayDetailView} from './DayDetailView';
+
+const SUBJECT_COLORS = [
+  '#58a6ff', // accent blue
+  '#39d353', // green
+  '#d29922', // amber
+  '#a371f7', // violet
+  '#39c5cf', // cyan
+  '#f78166', // coral
+];
+const UNTAGGED_COLOR = '#6e7681';
+const DEFAULT_SUBJECT_TAGS = ['Coding', 'DSA', 'Study', 'Reading', 'Revision'];
 
 const HEAT_FILL_VAR: Record<0 | 1 | 2 | 3 | 4, string> = {
   0: 'var(--heat-level-0)',
@@ -29,6 +52,7 @@ export const AnalyticsView: React.FC = () => {
     getSummaryForDate,
     selectedDate,
     setSelectedDate,
+    updateFocusSessionSubject,
   } = useDiary();
 
   const [dayModalOpen, setDayModalOpen] = useState(false);
@@ -102,28 +126,124 @@ export const AnalyticsView: React.FC = () => {
   );
 
   const [subjectRange, setSubjectRange] = useState<'7d' | '30d' | 'all'>('30d');
+  const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [tagDraft, setTagDraft] = useState('');
+
+  const allSubjectSuggestions = useMemo(() => {
+    const map = new Map<string, string>();
+    DEFAULT_SUBJECT_TAGS.forEach((s) => map.set(s.toLowerCase(), s));
+    data.focusSessions.forEach((s) => {
+      const clean = s.subject?.trim();
+      if (clean && !map.has(clean.toLowerCase())) {
+        map.set(clean.toLowerCase(), clean);
+      }
+    });
+    return Array.from(map.values());
+  }, [data.focusSessions]);
+
   const subjectBreakdown = useMemo(() => {
     const cutoff =
       subjectRange === 'all'
         ? ''
         : addDays(today, subjectRange === '7d' ? -6 : -29);
-    const map = new Map<string, {minutes: number; sessions: number}>();
+    const map = new Map<
+      string,
+      {
+        label: string;
+        labelCounts: Map<string, number>;
+        minutes: number;
+        sessions: FocusSession[];
+      }
+    >();
     data.focusSessions.forEach((s) => {
       if (!s.completed) return;
       if (cutoff && s.date < cutoff) return;
-      const key = s.subject?.trim() || 'Untagged';
-      const cur = map.get(key) || {minutes: 0, sessions: 0};
-      map.set(key, {
-        minutes: cur.minutes + s.durationMinutes,
-        sessions: cur.sessions + 1,
-      });
+      const raw = s.subject?.trim() || '';
+      const normKey = raw ? raw.toLowerCase() : '__untagged__';
+      const displayLabel = raw || 'Untagged';
+      const existing = map.get(normKey);
+      if (existing) {
+        existing.minutes += s.durationMinutes;
+        existing.sessions.push(s);
+        existing.labelCounts.set(
+          displayLabel,
+          (existing.labelCounts.get(displayLabel) || 0) + 1,
+        );
+      } else {
+        const labelCounts = new Map<string, number>();
+        labelCounts.set(displayLabel, 1);
+        map.set(normKey, {
+          label: displayLabel,
+          labelCounts,
+          minutes: s.durationMinutes,
+          sessions: [s],
+        });
+      }
     });
     const list = Array.from(map.entries())
-      .map(([subject, val]) => ({subject, ...val}))
-      .sort((a, b) => b.minutes - a.minutes);
-    const total = list.reduce((sum, item) => sum + item.minutes, 0);
-    return {list, total};
+      .map(([normKey, val]) => {
+        let bestLabel = val.label;
+        let bestCount = 0;
+        val.labelCounts.forEach((cnt, lbl) => {
+          if (cnt > bestCount) {
+            bestCount = cnt;
+            bestLabel = lbl;
+          }
+        });
+        const sortedSessions = [...val.sessions].sort((a, b) =>
+          b.date === a.date
+            ? b.startTime.localeCompare(a.startTime)
+            : b.date.localeCompare(a.date),
+        );
+        return {
+          key: normKey,
+          subject: bestLabel,
+          isUntagged: normKey === '__untagged__',
+          minutes: val.minutes,
+          sessions: sortedSessions,
+          sessionCount: sortedSessions.length,
+          avgMinutes: Math.round(val.minutes / sortedSessions.length),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isUntagged !== b.isUntagged) return a.isUntagged ? 1 : -1;
+        return b.minutes - a.minutes;
+      });
+    let colorIdx = 0;
+    const coloredList = list.map((item) => ({
+      ...item,
+      color: item.isUntagged
+        ? UNTAGGED_COLOR
+        : SUBJECT_COLORS[colorIdx++ % SUBJECT_COLORS.length],
+    }));
+    const total = coloredList.reduce((sum, item) => sum + item.minutes, 0);
+    const totalSessions = coloredList.reduce(
+      (sum, item) => sum + item.sessionCount,
+      0,
+    );
+    const untaggedCount =
+      coloredList.find((item) => item.isUntagged)?.sessionCount || 0;
+    const topSubject =
+      coloredList.find((item) => !item.isUntagged) || coloredList[0] || null;
+    const taggedSubjectCount = coloredList.filter(
+      (item) => !item.isUntagged,
+    ).length;
+    return {
+      list: coloredList,
+      total,
+      totalSessions,
+      untaggedCount,
+      topSubject,
+      taggedSubjectCount,
+    };
   }, [data.focusSessions, subjectRange, today]);
+
+  const handleSaveSessionTag = (sessionId: string, nextSubject: string) => {
+    updateFocusSessionSubject(sessionId, nextSubject);
+    setEditingSessionId(null);
+    setTagDraft('');
+  };
 
   const openDayLog = (dateKey: string) => {
     setSelectedDate(dateKey);
@@ -653,7 +773,8 @@ export const AnalyticsView: React.FC = () => {
               Hours by Subject
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              Tag a subject in Focus Clock to track where your study time goes.
+              Click any subject to inspect its sessions, or re-tag untagged
+              sessions directly here.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
@@ -679,30 +800,264 @@ export const AnalyticsView: React.FC = () => {
             No focus sessions recorded in this period yet.
           </p>
         ) : (
-          <div className="mt-4 space-y-3">
-            {subjectBreakdown.list.map((row) => {
-              const pct =
-                subjectBreakdown.total > 0
-                  ? Math.round((row.minutes / subjectBreakdown.total) * 100)
-                  : 0;
-              return (
-                <div key={row.subject} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-ink">{row.subject}</span>
-                    <span className="font-mono tabular-nums text-muted">
-                      {formatMinutes(row.minutes)} · {pct}% ({row.sessions}{' '}
-                      session{row.sessions === 1 ? '' : 's'})
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
-                    <div
-                      className="h-full rounded-full bg-accent transition-[width] duration-200"
-                      style={{width: `${Math.max(2, pct)}%`}}
-                    />
-                  </div>
+          <div className="mt-4 space-y-5">
+            {/* Compact Summary Row */}
+            <div className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-3.5 py-2.5">
+                <div className="text-[11px] text-muted">Total Logged</div>
+                <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-ink">
+                  {formatMinutes(subjectBreakdown.total)}
                 </div>
-              );
-            })}
+              </div>
+              <div className="px-3.5 py-2.5">
+                <div className="text-[11px] text-muted">Top Subject</div>
+                <div className="mt-0.5 truncate font-mono text-base font-semibold text-ink">
+                  {subjectBreakdown.topSubject
+                    ? subjectBreakdown.topSubject.subject
+                    : '—'}
+                </div>
+              </div>
+              <div className="px-3.5 py-2.5">
+                <div className="text-[11px] text-muted">Tagged Subjects</div>
+                <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-ink">
+                  {subjectBreakdown.taggedSubjectCount}
+                </div>
+              </div>
+              <div className="px-3.5 py-2.5">
+                <div className="text-[11px] text-muted">Sessions</div>
+                <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-base font-semibold tabular-nums text-ink">
+                  <span>{subjectBreakdown.totalSessions}</span>
+                  {subjectBreakdown.untaggedCount > 0 && (
+                    <span className="text-[11px] font-normal text-amber">
+                      ({subjectBreakdown.untaggedCount} untagged)
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Stacked Multi-Subject Proportion Bar */}
+            <div>
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-subtle">
+                {subjectBreakdown.list.map((row) => {
+                  const pct =
+                    subjectBreakdown.total > 0
+                      ? (row.minutes / subjectBreakdown.total) * 100
+                      : 0;
+                  return (
+                    <button
+                      key={row.key}
+                      type="button"
+                      onClick={() =>
+                        setExpandedSubject(
+                          expandedSubject === row.key ? null : row.key,
+                        )
+                      }
+                      style={{
+                        width: `${Math.max(1.5, pct)}%`,
+                        backgroundColor: row.color,
+                      }}
+                      className="h-full transition-opacity hover:opacity-80"
+                      title={`${row.subject}: ${formatMinutes(row.minutes)} (${Math.round(pct)}%)`}
+                      aria-label={`Inspect ${row.subject} sessions`}
+                    />
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+                {subjectBreakdown.list.map((row) => (
+                  <button
+                    key={row.key}
+                    type="button"
+                    onClick={() =>
+                      setExpandedSubject(
+                        expandedSubject === row.key ? null : row.key,
+                      )
+                    }
+                    className="flex items-center gap-1.5 hover:text-ink"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{backgroundColor: row.color}}
+                    />
+                    <span>{row.subject}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Expandable Subject Rows */}
+            <div className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+              {subjectBreakdown.list.map((row) => {
+                const pct =
+                  subjectBreakdown.total > 0
+                    ? Math.round((row.minutes / subjectBreakdown.total) * 100)
+                    : 0;
+                const isExpanded = expandedSubject === row.key;
+                return (
+                  <div key={row.key}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedSubject(isExpanded ? null : row.key)
+                      }
+                      className="flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-hover"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+                          )}
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{backgroundColor: row.color}}
+                          />
+                          <span className="truncate font-semibold text-ink">
+                            {row.subject}
+                          </span>
+                          <span className="font-mono text-[11px] text-faint">
+                            avg {formatMinutes(row.avgMinutes)}
+                          </span>
+                        </div>
+                        <span className="font-mono tabular-nums text-muted">
+                          <strong className="text-ink">
+                            {formatMinutes(row.minutes)}
+                          </strong>{' '}
+                          · {pct}% ({row.sessionCount} session
+                          {row.sessionCount === 1 ? '' : 's'})
+                        </span>
+                      </div>
+                      <div className="ml-5 h-1.5 overflow-hidden rounded-full bg-subtle">
+                        <div
+                          className="h-full rounded-full transition-[width] duration-200"
+                          style={{
+                            width: `${Math.max(2, pct)}%`,
+                            backgroundColor: row.color,
+                          }}
+                        />
+                      </div>
+                    </button>
+
+                    {/* Expanded Session List with Inline Tag / Retag */}
+                    {isExpanded && (
+                      <div className="border-t border-line bg-surface/60 px-4 py-2.5">
+                        <ul className="divide-y divide-line">
+                          {row.sessions.map((s) => {
+                            const locked = isDateLocked(s.date);
+                            const isEditing = editingSessionId === s.id;
+                            return (
+                              <li
+                                key={s.id}
+                                className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => openDayLog(s.date)}
+                                      className="font-mono text-accent hover:underline"
+                                      title="Open this day's log"
+                                    >
+                                      {formatHumanDate(s.date, false)}
+                                    </button>
+                                    <span className="font-mono font-semibold tabular-nums text-heat-3">
+                                      {s.durationMinutes}m
+                                    </span>
+                                    <span className="font-mono tabular-nums text-faint">
+                                      {s.startTime}–{s.endTime}
+                                    </span>
+                                    {locked && (
+                                      <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-amber">
+                                        <Lock className="h-2.5 w-2.5" />
+                                        Locked
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(s.taskTitle || s.note) && (
+                                    <p className="mt-0.5 text-muted">
+                                      {s.taskTitle && (
+                                        <span className="font-medium text-ink">
+                                          {s.taskTitle}
+                                        </span>
+                                      )}
+                                      {s.taskTitle && s.note ? ' — ' : ''}
+                                      {s.note}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {!locked && (
+                                  <div className="shrink-0">
+                                    {isEditing ? (
+                                      <form
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          handleSaveSessionTag(s.id, tagDraft);
+                                        }}
+                                        className="flex flex-wrap items-center gap-1"
+                                      >
+                                        <input
+                                          type="text"
+                                          list="analytics-subject-list"
+                                          value={tagDraft}
+                                          onChange={(e) =>
+                                            setTagDraft(e.target.value)
+                                          }
+                                          placeholder="Subject..."
+                                          className="w-28 rounded border border-line bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+                                          autoFocus
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="rounded bg-accent px-2 py-1 text-[11px] font-medium text-white hover:bg-accent-hover"
+                                        >
+                                          Save
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingSessionId(null);
+                                            setTagDraft('');
+                                          }}
+                                          className="rounded px-1.5 py-1 text-[11px] text-muted hover:text-ink"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </form>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingSessionId(s.id);
+                                          setTagDraft(s.subject || '');
+                                        }}
+                                        className="flex items-center gap-1 rounded border border-line bg-canvas px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent hover:text-ink whitespace-nowrap"
+                                      >
+                                        <Tag className="h-3 w-3" />
+                                        <span>
+                                          {s.subject ? 'Edit tag' : 'Tag subject'}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <datalist id="analytics-subject-list">
+                          {allSubjectSuggestions.map((tag) => (
+                            <option key={tag} value={tag} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

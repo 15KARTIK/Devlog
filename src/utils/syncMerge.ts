@@ -6,6 +6,7 @@ import type {
   FocusSession,
   Task,
 } from '../types';
+import {getPinnedQuotes, MAX_PINNED_QUOTES} from './dailyMotivation';
 import {createEmptyDiaryData} from './folderStorage';
 
 export interface MergeSummary {
@@ -312,6 +313,13 @@ export function mergeDiaryData(
       hasSampleData:
         Boolean(local.preferences.hasSampleData) ||
         Boolean(incoming.preferences.hasSampleData),
+      pinnedQuotes: getPinnedQuotes({
+        pinnedQuote: undefined,
+        pinnedQuotes: [
+          ...getPinnedQuotes(local.preferences),
+          ...getPinnedQuotes(incoming.preferences),
+        ],
+      }).slice(0, MAX_PINNED_QUOTES),
     },
   };
 
@@ -340,6 +348,7 @@ export async function encodeCompactSyncCode(data: DiaryData): Promise<string> {
       soundEnabled: data.preferences.soundEnabled,
       autoBreakEnabled: data.preferences.autoBreakEnabled,
       breakDurationMinutes: data.preferences.breakDurationMinutes,
+      pinnedQuotes: getPinnedQuotes(data.preferences),
     },
   });
 

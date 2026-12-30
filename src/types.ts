@@ -128,7 +128,8 @@ export interface UserPreferences {
   soundEnabled?: boolean;
   autoBreakEnabled?: boolean;
   breakDurationMinutes?: number;
-  pinnedQuote?: string;
+  pinnedQuote?: string; // legacy single pinned thought (migrated on read)
+  pinnedQuotes?: string[];
 }
 
 export interface DiaryData {

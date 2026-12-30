@@ -1,6 +1,32 @@
 import {INSPIRING_QUOTES, type InspiringQuote} from '../data/inspiringQuotes';
-import type {DiaryData} from '../types';
+import type {DiaryData, UserPreferences} from '../types';
 import {getTodayKey} from './dateUtils';
+
+export const MAX_PINNED_QUOTES = 5;
+
+export function getPinnedQuotes(
+  preferences: Pick<UserPreferences, 'pinnedQuote' | 'pinnedQuotes'>,
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const pushUnique = (raw?: string) => {
+    if (!raw) return;
+    const clean = raw.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(clean);
+  };
+
+  if (Array.isArray(preferences.pinnedQuotes)) {
+    preferences.pinnedQuotes.forEach(pushUnique);
+  }
+  if (preferences.pinnedQuote) {
+    pushUnique(preferences.pinnedQuote);
+  }
+  return result.slice(0, MAX_PINNED_QUOTES);
+}
 
 export interface DailyMotivation {
   line: string;

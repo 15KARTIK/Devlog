@@ -363,9 +363,6 @@ export const AnalyticsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Weekly & Monthly Report Card */}
-      <ReportCardSection />
-
       {/* GitHub / LeetCode Contribution Heatmap */}
       <section className="relative rounded-lg border border-line bg-surface p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -556,6 +553,9 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Weekly & Monthly Report Card */}
+      <ReportCardSection />
 
       {/* Progress Charts Timeframe Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

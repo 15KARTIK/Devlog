@@ -48,6 +48,15 @@ export function generateDayMarkdown(dateKey: string, data: DiaryData): string {
     '',
   ];
 
+  const priorities = (log?.topPriorities || []).filter((p) => p.text.trim().length > 0);
+  if (priorities.length > 0) {
+    lines.push('## Top 3 Priorities', '');
+    priorities.forEach((p, idx) => {
+      lines.push(`- [${p.completed ? 'x' : ' '}] ${idx + 1}. ${p.text.trim()}`);
+    });
+    lines.push('');
+  }
+
   if (log && log.didToday.length > 0) {
     lines.push('## What I Did Today', '');
     log.didToday.forEach((item) => {
@@ -202,13 +211,75 @@ export function generateFolderReadme(): string {
   ].join('\n');
 }
 
+export interface ReportCardExportData {
+  periodLabel: string;
+  mode: 'weekly' | 'monthly';
+  dateRangeLabel: string;
+  totalDays: number;
+  activeDays: number;
+  focusMinutes: number;
+  focusSessions: number;
+  lifeMinutes: number;
+  lifeSessions: number;
+  avgScore: number;
+  goalHitDays: number;
+  tasksCompleted: number;
+  prioritiesDone: number;
+  prioritiesTotal: number;
+  bestDayLabel: string | null;
+  topSubjects: {subject: string; minutes: number; pct: number}[];
+  habitStats: {name: string; kept: number; slipped: number}[];
+}
+
+export function generateReportCardMarkdown(r: ReportCardExportData): string {
+  const lines: string[] = [
+    `# DevLog ${r.mode === 'weekly' ? 'Weekly' : 'Monthly'} Report Card — ${r.periodLabel}`,
+    `_${r.dateRangeLabel}_`,
+    '',
+    '## Overview',
+    '',
+    `- **Focus Time:** ${formatMinutes(r.focusMinutes)} (${r.focusSessions} session${r.focusSessions === 1 ? '' : 's'})`,
+    `- **Active Days:** ${r.activeDays} / ${r.totalDays}`,
+    `- **Avg Focus Score:** ${r.avgScore}/100 (${r.goalHitDays} goal-hit day${r.goalHitDays === 1 ? '' : 's'})`,
+    `- **Tasks Completed:** ${r.tasksCompleted}`,
+    ...(r.prioritiesTotal > 0
+      ? [`- **Top 3 Priorities Done:** ${r.prioritiesDone} / ${r.prioritiesTotal}`]
+      : []),
+    ...(r.lifeMinutes > 0
+      ? [`- **Life & Activities:** ${formatMinutes(r.lifeMinutes)} (${r.lifeSessions} entr${r.lifeSessions === 1 ? 'y' : 'ies'})`]
+      : []),
+    ...(r.bestDayLabel ? [`- **Best Day:** ${r.bestDayLabel}`] : []),
+    '',
+  ];
+
+  if (r.topSubjects.length > 0) {
+    lines.push('## Top Focus Subjects', '');
+    r.topSubjects.forEach((s) => {
+      lines.push(`- **${s.subject}:** ${formatMinutes(s.minutes)} (${s.pct}%)`);
+    });
+    lines.push('');
+  }
+
+  if (r.habitStats.length > 0) {
+    lines.push('## Habits Kept vs. Slipped', '');
+    r.habitStats.forEach((h) => {
+      lines.push(`- **${h.name}:** ${h.kept} kept · ${h.slipped} slipped`);
+    });
+    lines.push('');
+  }
+
+  lines.push('---', '_Exported from DevLog (local offline diary)_', '');
+  return lines.join('\n');
+}
+
 export function getActiveDatesForExport(data: DiaryData): string[] {
   const dates = new Set<string>();
   Object.entries(data.dailyLogs).forEach(([dateKey, log]) => {
     if (
       log.didToday.length > 0 ||
       log.notes.trim().length > 0 ||
-      Object.values(log.hourlyLogs || {}).some((v) => v.trim().length > 0)
+      Object.values(log.hourlyLogs || {}).some((v) => v.trim().length > 0) ||
+      (log.topPriorities || []).some((p) => p.text.trim().length > 0)
     ) {
       dates.add(dateKey);
     }

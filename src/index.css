@@ -105,3 +105,27 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .report-card-printable,
+  .report-card-printable * {
+    visibility: visible;
+  }
+  .report-card-printable {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 16px !important;
+  }
+  .report-card-no-print {
+    display: none !important;
+  }
+}

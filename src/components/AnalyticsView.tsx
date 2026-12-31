@@ -27,6 +27,7 @@ import {
   parseDateKey,
 } from '../utils/dateUtils';
 import {DayDetailView} from './DayDetailView';
+import {ReportCardSection} from './ReportCardSection';
 
 const SUBJECT_COLORS = [
   '#58a6ff', // accent blue
@@ -361,6 +362,9 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Weekly & Monthly Report Card */}
+      <ReportCardSection />
 
       {/* GitHub / LeetCode Contribution Heatmap */}
       <section className="relative rounded-lg border border-line bg-surface p-5">

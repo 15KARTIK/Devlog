@@ -9,6 +9,7 @@ import {
   FileDown,
   Lock,
   Plus,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
@@ -48,6 +49,8 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
     updateDayNotes,
     updateDayFocusGoal,
     updateDayHourlyLog,
+    updateDayPriority,
+    toggleDayPriority,
     toggleFocusSessionCategory,
     deleteFocusSession,
     toggleTaskComplete,
@@ -289,8 +292,86 @@ export const DayDetailView: React.FC<DayDetailViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {/* Left Column: What I Did + Daily Notes */}
+            {/* Left Column: Top 3 Priorities + What I Did + Daily Notes */}
             <div className="space-y-5">
+              {(log?.topPriorities || []).some(
+                (p) => p.text.trim().length > 0,
+              ) && (
+                <section className="rounded-lg border border-line bg-surface p-4">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                      <Target className="h-4 w-4 text-accent" />
+                      <span>Top 3 Priorities</span>
+                    </h3>
+                    <span className="font-mono text-xs tabular-nums text-faint">
+                      {
+                        (log?.topPriorities || []).filter(
+                          (p) => p.text.trim().length > 0 && p.completed,
+                        ).length
+                      }
+                      /
+                      {
+                        (log?.topPriorities || []).filter(
+                          (p) => p.text.trim().length > 0,
+                        ).length
+                      }
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {[0, 1, 2].map((idx) => {
+                      const slot = idx as 0 | 1 | 2;
+                      const item = log?.topPriorities?.[slot] || {
+                        text: '',
+                        completed: false,
+                      };
+                      const hasText = item.text.trim().length > 0;
+                      if (!hasText && isLocked) return null;
+                      return (
+                        <div
+                          key={slot}
+                          className="flex items-center gap-2 rounded-md border border-line bg-canvas px-2.5 py-1.5"
+                        >
+                          <span className="w-3.5 shrink-0 font-mono text-[11px] font-semibold tabular-nums text-faint">
+                            {idx + 1}.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isLocked || !hasText}
+                            onClick={() => toggleDayPriority(dateKey, slot)}
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                              item.completed && hasText
+                                ? 'border-heat-3 bg-heat-3 text-white'
+                                : hasText && !isLocked
+                                  ? 'border-faint hover:border-heat-3'
+                                  : 'border-line opacity-50'
+                            } disabled:cursor-not-allowed`}
+                            aria-label={`Toggle priority ${idx + 1}`}
+                          >
+                            {item.completed && hasText && (
+                              <Check className="h-2.5 w-2.5" />
+                            )}
+                          </button>
+                          <input
+                            type="text"
+                            readOnly={isLocked}
+                            value={item.text}
+                            onChange={(e) =>
+                              updateDayPriority(dateKey, slot, e.target.value)
+                            }
+                            placeholder={`Priority ${idx + 1}...`}
+                            className={`min-w-0 flex-1 bg-transparent text-xs focus:outline-none ${
+                              item.completed && hasText
+                                ? 'text-faint line-through'
+                                : 'text-ink placeholder:text-faint'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               <section className="rounded-lg border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-ink">

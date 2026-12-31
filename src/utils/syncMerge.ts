@@ -193,12 +193,30 @@ export function mergeDiaryData(
         changed = true;
       }
 
+      const locP = loc.topPriorities || [];
+      const incP = inc.topPriorities || [];
+      const mergedPriorities: NonNullable<DailyLog['topPriorities']> = [];
+      for (let i = 0; i < 3; i++) {
+        const lp = locP[i];
+        const ip = incP[i];
+        if (lp && lp.text.trim()) {
+          mergedPriorities.push(lp);
+        } else if (ip && ip.text.trim()) {
+          mergedPriorities.push(ip);
+          changed = true;
+        } else {
+          mergedPriorities.push({text: '', completed: false});
+        }
+      }
+      const hasPriorities = mergedPriorities.some((p) => p.text.trim().length > 0);
+
       mergedLogs[dateKey] = {
         date: dateKey,
         didToday: combinedDid,
         notes,
         focusGoalMinutes,
         ...(hasHourly ? {hourlyLogs: combinedHourly} : {}),
+        ...(hasPriorities ? {topPriorities: mergedPriorities} : {}),
       };
       if (changed) summary.logsMerged += 1;
     }

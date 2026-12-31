@@ -95,6 +95,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
     toggleHabitSlipForDate,
     setTimerLinkedTask,
     setActiveView,
+    updateDayPriority,
+    toggleDayPriority,
     pushToast,
   } = useDiary();
 
@@ -233,6 +235,15 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
   };
 
   const SUGGESTED_HABITS = ['Exercise', 'Read', 'Sleep on time', 'Revision', 'No doomscrolling'];
+
+  const dayPriorities = [0, 1, 2].map((idx) => {
+    const item = data.dailyLogs[selectedDate]?.topPriorities?.[idx];
+    return item || {text: '', completed: false};
+  });
+  const setPriorityCount = dayPriorities.filter((p) => p.text.trim().length > 0).length;
+  const donePriorityCount = dayPriorities.filter(
+    (p) => p.text.trim().length > 0 && p.completed,
+  ).length;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8">
@@ -377,6 +388,98 @@ export const TaskListView: React.FC<TaskListViewProps> = ({listType}) => {
                 </span>
               ))}
             </button>
+          )}
+
+          {/* Top 3 Priorities ("Must-Dos") — My Day */}
+          {isMyDay && (!isLockedDay || setPriorityCount > 0) && (
+            <section className="rounded-lg border border-line bg-surface p-3.5">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Target className="h-4 w-4 text-accent" />
+                  <h2 className="text-xs font-semibold text-ink">
+                    Top 3 Priorities
+                  </h2>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-faint">
+                    Must-Dos
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] tabular-nums text-muted">
+                  {donePriorityCount}/{setPriorityCount || 3} done
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {dayPriorities.map((p, idx) => {
+                  const slot = idx as 0 | 1 | 2;
+                  const hasText = p.text.trim().length > 0;
+                  return (
+                    <div
+                      key={slot}
+                      className={`group flex items-center gap-2.5 rounded-md border border-line bg-canvas px-2.5 py-1.5 transition-colors ${
+                        p.completed && hasText ? 'opacity-70' : ''
+                      }`}
+                    >
+                      <span className="w-3.5 shrink-0 font-mono text-[11px] font-semibold tabular-nums text-faint">
+                        {idx + 1}.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isLockedDay || !hasText}
+                        onClick={() => toggleDayPriority(selectedDate, slot)}
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                          p.completed && hasText
+                            ? 'border-heat-3 bg-heat-3 text-white'
+                            : hasText && !isLockedDay
+                              ? 'border-faint hover:border-heat-3'
+                              : 'border-line opacity-50'
+                        } disabled:cursor-not-allowed`}
+                        aria-label={
+                          p.completed
+                            ? `Mark priority ${idx + 1} incomplete`
+                            : `Mark priority ${idx + 1} done`
+                        }
+                      >
+                        {p.completed && hasText && (
+                          <Check className="h-2.5 w-2.5" />
+                        )}
+                      </button>
+                      <input
+                        type="text"
+                        readOnly={isLockedDay}
+                        value={p.text}
+                        onChange={(e) =>
+                          updateDayPriority(selectedDate, slot, e.target.value)
+                        }
+                        placeholder={
+                          isLockedDay
+                            ? '—'
+                            : idx === 0
+                              ? '#1 most important thing today...'
+                              : idx === 1
+                                ? 'Second must-do...'
+                                : 'Third must-do...'
+                        }
+                        className={`min-w-0 flex-1 bg-transparent text-sm focus:outline-none ${
+                          p.completed && hasText
+                            ? 'text-faint line-through'
+                            : 'text-ink placeholder:text-faint'
+                        }`}
+                      />
+                      {!isLockedDay && hasText && (
+                        <button
+                          type="button"
+                          onClick={() => updateDayPriority(selectedDate, slot, '')}
+                          className="rounded p-0.5 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                          title="Clear priority"
+                          aria-label={`Clear priority ${idx + 1}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
           {/* Quick Add Task Bar */}

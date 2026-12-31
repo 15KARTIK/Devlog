@@ -54,12 +54,18 @@ export interface DidTodayItem {
   createdAt: string; // HH:mm
 }
 
+export interface TopPriorityItem {
+  text: string;
+  completed: boolean;
+}
+
 export interface DailyLog {
   date: string; // YYYY-MM-DD
   didToday: DidTodayItem[];
   notes: string;
   focusGoalMinutes: number;
   hourlyLogs?: Record<string, string>; // '00'..'23' -> quick hourly note
+  topPriorities?: TopPriorityItem[]; // up to 3 must-do slots for the day
 }
 
 export interface CalendarEvent {

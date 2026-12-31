@@ -113,6 +113,12 @@ interface DiaryContextValue {
   updateDayNotes: (dateKey: string, notes: string) => void;
   updateDayFocusGoal: (dateKey: string, goalMinutes: number) => void;
   updateDayHourlyLog: (dateKey: string, hourKey: string, text: string) => void;
+  updateDayPriority: (
+    dateKey: string,
+    slotIndex: 0 | 1 | 2,
+    text: string,
+  ) => void;
+  toggleDayPriority: (dateKey: string, slotIndex: 0 | 1 | 2) => void;
 
   // Focus Sessions & Live Timer
   timer: ActiveTimerState;
@@ -715,6 +721,77 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
             [dateKey]: {
               ...existing,
               hourlyLogs: nextHourly,
+            },
+          },
+        };
+      });
+    },
+    [notifyLocked],
+  );
+
+  const updateDayPriority = useCallback(
+    (dateKey: string, slotIndex: 0 | 1 | 2, text: string) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = ensureLog(
+          prev.dailyLogs,
+          dateKey,
+          prev.preferences.defaultDailyFocusGoalMinutes || 120,
+        );
+        const current = existing.topPriorities || [];
+        const nextPriorities = [0, 1, 2].map((idx) => {
+          const item = current[idx] || {text: '', completed: false};
+          if (idx === slotIndex) {
+            return {
+              text,
+              completed: text.trim().length > 0 ? item.completed : false,
+            };
+          }
+          return item;
+        });
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              topPriorities: nextPriorities,
+            },
+          },
+        };
+      });
+    },
+    [notifyLocked],
+  );
+
+  const toggleDayPriority = useCallback(
+    (dateKey: string, slotIndex: 0 | 1 | 2) => {
+      if (isDateLocked(dateKey)) {
+        notifyLocked(dateKey);
+        return;
+      }
+      setData((prev) => {
+        const existing = prev.dailyLogs[dateKey];
+        if (!existing) return prev;
+        const current = existing.topPriorities || [];
+        const target = current[slotIndex];
+        if (!target || !target.text.trim()) return prev;
+        const nextPriorities = [0, 1, 2].map((idx) => {
+          const item = current[idx] || {text: '', completed: false};
+          return idx === slotIndex
+            ? {...item, completed: !item.completed}
+            : item;
+        });
+        return {
+          ...prev,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [dateKey]: {
+              ...existing,
+              topPriorities: nextPriorities,
             },
           },
         };
@@ -1867,6 +1944,8 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     updateDayNotes,
     updateDayFocusGoal,
     updateDayHourlyLog,
+    updateDayPriority,
+    toggleDayPriority,
     timer,
     setTimerMode,
     setTimerDuration,

@@ -102,6 +102,8 @@ export interface WeeklyReview {
   wentWell: string;
   distracted: string;
   nextGoal: string;
+  learnings?: string; // Interesting topics learned this week (Instagram, Twitter, articles, etc.)
+  learningsRevisedAt?: string; // YYYY-MM-DD when last week's learnings were revised
   updatedAt: string; // ISO
 }
 

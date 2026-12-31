@@ -81,6 +81,7 @@ export const StudyHubView: React.FC = () => {
     addGoal,
     deleteGoal,
     saveWeeklyReview,
+    markWeeklyLearningsRevised,
     toggleHabitForDate,
     toggleHabitSlipForDate,
   } = useDiary();
@@ -104,6 +105,7 @@ export const StudyHubView: React.FC = () => {
   const [wentWell, setWentWell] = useState(savedReview?.wentWell || '');
   const [distracted, setDistracted] = useState(savedReview?.distracted || '');
   const [nextGoal, setNextGoal] = useState(savedReview?.nextGoal || '');
+  const [learnings, setLearnings] = useState(savedReview?.learnings || '');
   const [reviewSavedHint, setReviewSavedHint] = useState(false);
 
   useEffect(() => {
@@ -111,6 +113,7 @@ export const StudyHubView: React.FC = () => {
     setWentWell(r?.wentWell || '');
     setDistracted(r?.distracted || '');
     setNextGoal(r?.nextGoal || '');
+    setLearnings(r?.learnings || '');
     setReviewSavedHint(false);
   }, [weekStart, data.weeklyReviews]);
 
@@ -166,6 +169,32 @@ export const StudyHubView: React.FC = () => {
     [revisions],
   );
 
+  // Weekly learnings due for revision 7 days after the week starts (or scheduled upcoming)
+  const pendingWeeklyLearnings = useMemo(() => {
+    return Object.values(data.weeklyReviews || {})
+      .filter(
+        (r) =>
+          Boolean(r.learnings && r.learnings.trim().length > 0) &&
+          !r.learningsRevisedAt &&
+          addDays(r.weekStart, 7) <= today,
+      )
+      .sort((a, b) => b.weekStart.localeCompare(a.weekStart));
+  }, [data.weeklyReviews, today]);
+
+  const upcomingWeeklyLearnings = useMemo(() => {
+    return Object.values(data.weeklyReviews || {})
+      .filter(
+        (r) =>
+          Boolean(r.learnings && r.learnings.trim().length > 0) &&
+          !r.learningsRevisedAt &&
+          addDays(r.weekStart, 7) > today,
+      )
+      .sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+  }, [data.weeklyReviews, today]);
+
+  const totalDueCount = dueRevisions.length + pendingWeeklyLearnings.length;
+  const lastMonday = addDays(thisMonday, -7);
+
   const [nowMs, setNowMs] = useState(() => Date.now());
   const rawGoals = data.goals || [];
 
@@ -209,7 +238,7 @@ export const StudyHubView: React.FC = () => {
   const handleSaveReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (isWeekLocked) return;
-    saveWeeklyReview({weekStart, wentWell, distracted, nextGoal});
+    saveWeeklyReview({weekStart, wentWell, distracted, nextGoal, learnings});
     setReviewSavedHint(true);
     window.setTimeout(() => setReviewSavedHint(false), 2000);
   };
@@ -240,9 +269,9 @@ export const StudyHubView: React.FC = () => {
                 automatically.
               </p>
             </div>
-            {dueRevisions.length > 0 && (
+            {totalDueCount > 0 && (
               <span className="font-mono text-xs tabular-nums text-amber whitespace-nowrap">
-                {dueRevisions.length} due
+                {totalDueCount} due
               </span>
             )}
           </div>
@@ -344,12 +373,101 @@ export const StudyHubView: React.FC = () => {
               )}
             </div>
 
-            {upcomingRevisions.length > 0 && (
+            {pendingWeeklyLearnings.length > 0 && (
+              <div>
+                <h3 className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-amber">
+                  Weekly Learnings Revision Pending (
+                  {pendingWeeklyLearnings.length})
+                </h3>
+                <ul className="divide-y divide-line overflow-hidden rounded-md border border-amber/40 bg-canvas">
+                  {pendingWeeklyLearnings.map((wr) => {
+                    const isLastWeek = wr.weekStart === lastMonday;
+                    const wrEnd = addDays(wr.weekStart, 6);
+                    return (
+                      <li
+                        key={wr.weekStart}
+                        className="flex items-start justify-between gap-3 px-3 py-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-ink">
+                              {isLastWeek
+                                ? 'Last week’s learnings'
+                                : `Week of ${formatHumanDate(wr.weekStart, false)}`}
+                            </span>
+                            <span className="rounded border border-amber/35 bg-amber/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber">
+                              Revision pending
+                            </span>
+                          </div>
+                          <p className="mt-0.5 font-mono text-[11px] text-muted">
+                            {formatHumanDate(wr.weekStart, false)} –{' '}
+                            {formatHumanDate(wrEnd, false)} · 7-day review
+                          </p>
+                          <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-ink/90">
+                            {wr.learnings?.trim()}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              markWeeklyLearningsRevised(wr.weekStart)
+                            }
+                            className="flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-xs font-medium text-heat-3 hover:bg-surface-hover whitespace-nowrap"
+                            title="Mark this week's learnings as revised"
+                          >
+                            <Check className="h-3 w-3" />
+                            <span>Revised</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setWeekStart(wr.weekStart)}
+                            className="font-mono text-[10px] text-faint hover:text-accent hover:underline whitespace-nowrap"
+                          >
+                            Open week
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {(upcomingRevisions.length > 0 ||
+              upcomingWeeklyLearnings.length > 0) && (
               <div>
                 <h3 className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
-                  Upcoming ({upcomingRevisions.length})
+                  Upcoming (
+                  {upcomingRevisions.length + upcomingWeeklyLearnings.length})
                 </h3>
                 <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+                  {upcomingWeeklyLearnings.map((wr) => {
+                    const reviewDueDate = addDays(wr.weekStart, 7);
+                    return (
+                      <li
+                        key={`wl-${wr.weekStart}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setWeekStart(wr.weekStart)}
+                          className="min-w-0 flex-1 truncate text-left"
+                          title="Open this week's learnings"
+                        >
+                          <span className="font-medium text-ink">
+                            Weekly learnings ({formatHumanDate(wr.weekStart, false)})
+                          </span>
+                          <span className="ml-2 font-mono text-[11px] text-accent">
+                            from Weekly Review
+                          </span>
+                        </button>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint whitespace-nowrap">
+                          7d review · {formatHumanDate(reviewDueDate, false)}
+                        </span>
+                      </li>
+                    );
+                  })}
                   {upcomingRevisions.slice(0, 6).map((r) => (
                     <li
                       key={r.id}
@@ -778,6 +896,31 @@ export const StudyHubView: React.FC = () => {
               placeholder="One clear focus for next week..."
               className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
             />
+          </div>
+
+          <div className="md:col-span-3">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-ink">
+                Learnings & interesting topics of this week
+              </label>
+              <span className="font-mono text-[11px] text-faint">
+                {savedReview?.learningsRevisedAt
+                  ? `✓ Revised ${formatHumanDate(savedReview.learningsRevisedAt, false)}`
+                  : `Scheduled for revision: ${formatHumanDate(addDays(weekStart, 7), false)}`}
+              </span>
+            </div>
+            <textarea
+              rows={4}
+              readOnly={isWeekLocked}
+              value={learnings}
+              onChange={(e) => setLearnings(e.target.value)}
+              placeholder="Concepts, ideas, or useful threads learned from Instagram, Twitter/X, articles, or videos related to your work..."
+              className="w-full resize-y rounded-md border border-line bg-canvas p-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none read-only:opacity-75"
+            />
+            <p className="mt-1 text-[11px] text-faint">
+              Saved topics automatically appear in your Revision Queue after 7
+              days so you remember to revise last week’s learnings.
+            </p>
           </div>
 
           <div className="flex items-center justify-end gap-3 md:col-span-3">

@@ -166,7 +166,9 @@ interface DiaryContextValue {
     wentWell: string;
     distracted: string;
     nextGoal: string;
+    learnings?: string;
   }) => void;
+  markWeeklyLearningsRevised: (weekStart: string) => void;
   addGoal: (input: {title: string; targetDate: string; note?: string}) => void;
   deleteGoal: (id: string) => void;
   addDistraction: (text: string) => void;
@@ -414,9 +416,16 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
   const listCounts = useMemo(() => {
     const today = getTodayKey();
     const open = data.tasks.filter((t) => !t.completed);
-    const revisionsDue = (data.revisions || []).filter(
+    const topicRevisionsDue = (data.revisions || []).filter(
       (r) => r.stage < 4 && r.nextReviewDate <= today,
     ).length;
+    const weeklyLearningsDue = Object.values(data.weeklyReviews || {}).filter(
+      (r) =>
+        Boolean(r.learnings && r.learnings.trim().length > 0) &&
+        !r.learningsRevisedAt &&
+        addDays(r.weekStart, 7) <= today,
+    ).length;
+    const revisionsDue = topicRevisionsDue + weeklyLearningsDue;
     return {
       myDay: open.filter(
         (t) => taskMatchesList(t, 'my-day') && getTaskMyDayDate(t) === today,
@@ -427,7 +436,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       assigned: open.filter((t) => taskMatchesList(t, 'assigned')).length,
       revisionsDue,
     };
-  }, [data.tasks, data.revisions]);
+  }, [data.tasks, data.revisions, data.weeklyReviews]);
 
   // Preferences
   const toggleTheme = useCallback(() => {
@@ -1458,25 +1467,61 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
       wentWell: string;
       distracted: string;
       nextGoal: string;
+      learnings?: string;
     }) => {
       const weekEnd = addDays(input.weekStart, 6);
       if (isDateLocked(weekEnd)) {
         notifyLocked(weekEnd);
         return;
       }
-      const review: WeeklyReview = {
-        ...input,
-        updatedAt: new Date().toISOString(),
-      };
-      setData((prev) => ({
-        ...prev,
-        weeklyReviews: {
-          ...(prev.weeklyReviews || {}),
-          [input.weekStart]: review,
-        },
-      }));
+      setData((prev) => {
+        const existing = (prev.weeklyReviews || {})[input.weekStart];
+        const nextLearnings = input.learnings ?? existing?.learnings ?? '';
+        const learningsChanged =
+          (existing?.learnings || '').trim() !== nextLearnings.trim();
+        const review: WeeklyReview = {
+          weekStart: input.weekStart,
+          wentWell: input.wentWell,
+          distracted: input.distracted,
+          nextGoal: input.nextGoal,
+          learnings: nextLearnings,
+          learningsRevisedAt: learningsChanged
+            ? undefined
+            : existing?.learningsRevisedAt,
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          weeklyReviews: {
+            ...(prev.weeklyReviews || {}),
+            [input.weekStart]: review,
+          },
+        };
+      });
     },
     [notifyLocked],
+  );
+
+  const markWeeklyLearningsRevised = useCallback(
+    (weekStart: string) => {
+      setData((prev) => {
+        const existing = (prev.weeklyReviews || {})[weekStart];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          weeklyReviews: {
+            ...(prev.weeklyReviews || {}),
+            [weekStart]: {
+              ...existing,
+              learningsRevisedAt: getTodayKey(),
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      });
+      pushToast('Marked weekly learnings as revised', 'success');
+    },
+    [pushToast],
   );
 
   // Big Goals / Exam Countdowns
@@ -1969,6 +2014,7 @@ export const DiaryProvider: React.FC<{children: React.ReactNode}> = ({
     markRevisionDone,
     deleteRevision,
     saveWeeklyReview,
+    markWeeklyLearningsRevised,
     addGoal,
     deleteGoal,
     addDistraction,

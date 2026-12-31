@@ -183,6 +183,11 @@ export function generateFullDiaryMarkdown(data: DiaryData): string {
       if (r.wentWell.trim()) extras.push(`- **What went well:** ${r.wentWell.trim()}`);
       if (r.distracted.trim()) extras.push(`- **What distracted me:** ${r.distracted.trim()}`);
       if (r.nextGoal.trim()) extras.push(`- **Next week’s #1 goal:** ${r.nextGoal.trim()}`);
+      if (r.learnings && r.learnings.trim()) {
+        extras.push(
+          `- **Learnings & interesting topics:** ${r.learnings.trim()}${r.learningsRevisedAt ? ` *(revised ${r.learningsRevisedAt})*` : ''}`,
+        );
+      }
       extras.push('');
     });
   }

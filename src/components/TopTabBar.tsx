@@ -24,6 +24,7 @@ import {
   Star,
   Sun,
   Timer,
+  Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import {useDiary} from '../context/DiaryContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import type {SidebarView} from '../types';
 import {
+  getCustomQuotes,
   getPinnedQuotes,
   getQuoteByIndex,
   getRandomQuoteIndex,
@@ -65,11 +67,15 @@ export const TopTabBar: React.FC = () => {
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showCustomThoughtModal, setShowCustomThoughtModal] = useState(false);
   const [customThoughtDraft, setCustomThoughtDraft] = useState('');
-  const [quoteIdx, setQuoteIdx] = useState<number>(() => getRandomQuoteIndex());
-  const activeQuote = getQuoteByIndex(quoteIdx);
-  const refreshQuote = () => setQuoteIdx((prev) => getRandomQuoteIndex(prev));
-
+  const customQuotes = getCustomQuotes(data.preferences);
   const pinnedQuotes = getPinnedQuotes(data.preferences);
+  const [quoteIdx, setQuoteIdx] = useState<number>(() =>
+    getRandomQuoteIndex(undefined, getCustomQuotes(data.preferences)),
+  );
+  const activeQuote = getQuoteByIndex(quoteIdx, customQuotes);
+  const refreshQuote = () =>
+    setQuoteIdx((prev) => getRandomQuoteIndex(prev, customQuotes));
+
   const normalizedActive = activeQuote.line.trim().toLowerCase();
   const isQuotePinned = pinnedQuotes.some(
     (q) => q.toLowerCase() === normalizedActive,
@@ -83,13 +89,24 @@ export const TopTabBar: React.FC = () => {
     });
   };
 
+  const saveCustomList = (next: string[]) => {
+    updatePreferences({
+      customQuotes: next.length > 0 ? next : undefined,
+    });
+  };
+
   const togglePinQuote = () => {
     if (isQuotePinned) {
       const next = pinnedQuotes.filter(
         (q) => q.toLowerCase() !== normalizedActive,
       );
       savePinnedList(next);
-      pushToast('Removed pinned thought', 'default');
+      pushToast(
+        activeQuote.isCustom
+          ? 'Unpinned — still saved in your thoughts rotation'
+          : 'Removed pinned thought',
+        'default',
+      );
       return;
     }
     if (isPinLimitReached) {
@@ -108,31 +125,87 @@ export const TopTabBar: React.FC = () => {
 
   const handleAddCustomThought = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = customThoughtDraft.trim().replace(/^["“”]+|["“”]+$/g, '').trim();
+    const cleaned = customThoughtDraft
+      .trim()
+      .replace(/^["“”]+|["“”]+$/g, '')
+      .trim();
     if (!cleaned) return;
-    if (pinnedQuotes.some((q) => q.toLowerCase() === cleaned.toLowerCase())) {
-      pushToast('That thought is already pinned', 'default');
+    const key = cleaned.toLowerCase();
+    const alreadySaved = customQuotes.some((q) => q.toLowerCase() === key);
+    const alreadyPinned = pinnedQuotes.some((q) => q.toLowerCase() === key);
+    const nextCustom = alreadySaved ? customQuotes : [...customQuotes, cleaned];
+    if (alreadyPinned && alreadySaved) {
+      pushToast('That thought is already saved and pinned', 'default');
+      return;
+    }
+    if (!alreadyPinned && pinnedQuotes.length < MAX_PINNED_QUOTES) {
+      updatePreferences({
+        pinnedQuote: undefined,
+        pinnedQuotes: [...pinnedQuotes, cleaned],
+        customQuotes: nextCustom,
+      });
+      setCustomThoughtDraft('');
+      pushToast(
+        `Saved & pinned (${pinnedQuotes.length + 1}/${MAX_PINNED_QUOTES})`,
+        'success',
+      );
+    } else {
+      saveCustomList(nextCustom);
+      setCustomThoughtDraft('');
+      pushToast(
+        alreadySaved
+          ? 'Already saved in your thoughts rotation'
+          : 'Saved to your thoughts rotation (refresh anytime to see it)',
+        'success',
+      );
+    }
+  };
+
+  const removePinnedThought = (idx: number) => {
+    const target = pinnedQuotes[idx];
+    const next = pinnedQuotes.filter((_, i) => i !== idx);
+    savePinnedList(next);
+    const isSavedCustom =
+      target && customQuotes.some((q) => q.toLowerCase() === target.toLowerCase());
+    pushToast(
+      isSavedCustom
+        ? 'Unpinned — still saved in your thoughts rotation'
+        : 'Removed pinned thought',
+      'default',
+    );
+  };
+
+  const togglePinSavedCustom = (thought: string) => {
+    const key = thought.toLowerCase();
+    const pinnedIdx = pinnedQuotes.findIndex((q) => q.toLowerCase() === key);
+    if (pinnedIdx >= 0) {
+      removePinnedThought(pinnedIdx);
       return;
     }
     if (pinnedQuotes.length >= MAX_PINNED_QUOTES) {
       pushToast(
-        `Limit reached (${MAX_PINNED_QUOTES} thoughts max) — remove one first`,
+        `Limit reached (${MAX_PINNED_QUOTES} thoughts max) — unpin one first`,
         'default',
       );
       return;
     }
-    savePinnedList([...pinnedQuotes, cleaned]);
-    setCustomThoughtDraft('');
+    savePinnedList([...pinnedQuotes, thought]);
     pushToast(
-      `Added your thought (${pinnedQuotes.length + 1}/${MAX_PINNED_QUOTES})`,
+      `Pinned above every section (${pinnedQuotes.length + 1}/${MAX_PINNED_QUOTES})`,
       'success',
     );
   };
 
-  const removePinnedThought = (idx: number) => {
-    const next = pinnedQuotes.filter((_, i) => i !== idx);
-    savePinnedList(next);
-    pushToast('Removed pinned thought', 'default');
+  const deleteSavedCustomThought = (thought: string) => {
+    const key = thought.toLowerCase();
+    const nextCustom = customQuotes.filter((q) => q.toLowerCase() !== key);
+    const nextPinned = pinnedQuotes.filter((q) => q.toLowerCase() !== key);
+    updatePreferences({
+      pinnedQuote: undefined,
+      pinnedQuotes: nextPinned.length > 0 ? nextPinned : undefined,
+      customQuotes: nextCustom.length > 0 ? nextCustom : undefined,
+    });
+    pushToast('Deleted from your saved thoughts', 'default');
   };
 
   const hasPassword = Boolean(
@@ -588,10 +661,10 @@ export const TopTabBar: React.FC = () => {
           onClick={() => setShowCustomThoughtModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-lg border border-line bg-surface p-5 text-ink shadow-xl"
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 border-b border-line p-5 pb-4">
               <div>
                 <h3
                   id="custom-thought-title"
@@ -600,13 +673,16 @@ export const TopTabBar: React.FC = () => {
                   Pinned & Custom Thoughts
                 </h3>
                 <p className="mt-0.5 text-xs text-muted">
-                  Pin stored quotes or write your own. Up to {MAX_PINNED_QUOTES}{' '}
-                  stay pinned above every section.
+                  Write your own thoughts — they stay saved permanently in your
+                  rotation and can show up anytime when you hit refresh.
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <span className="rounded border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted">
-                  {pinnedQuotes.length}/{MAX_PINNED_QUOTES}
+                <span
+                  className="rounded border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted"
+                  title="Pinned slots used"
+                >
+                  {pinnedQuotes.length}/{MAX_PINNED_QUOTES} pinned
                 </span>
                 <button
                   type="button"
@@ -619,93 +695,159 @@ export const TopTabBar: React.FC = () => {
               </div>
             </div>
 
-            <form onSubmit={handleAddCustomThought} className="mt-4 space-y-2.5">
-              <label
-                htmlFor="custom-thought-input"
-                className="block text-xs font-medium text-muted"
-              >
-                Write your own motivational thought
-              </label>
-              <textarea
-                id="custom-thought-input"
-                rows={3}
-                disabled={isPinLimitReached}
-                value={customThoughtDraft}
-                onChange={(e) => setCustomThoughtDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleAddCustomThought(e);
-                  }
-                }}
-                placeholder={
-                  isPinLimitReached
-                    ? `Remove one thought below to add another (max ${MAX_PINNED_QUOTES}).`
-                    : 'Type a line that motivates you...'
-                }
-                className="w-full resize-none rounded-md border border-line bg-canvas px-3.5 py-2.5 font-serif text-[16px] font-bold italic leading-snug tracking-wide text-ink placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:not-italic placeholder:tracking-normal placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-50 dark:text-white"
-                autoFocus
-              />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-faint">
-                  Displays in the exact same bold italic font above every tab.
-                </span>
-                <button
-                  type="submit"
-                  disabled={isPinLimitReached || !customThoughtDraft.trim()}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+            <div className="flex-1 space-y-5 overflow-y-auto p-5 pt-4">
+              <form onSubmit={handleAddCustomThought} className="space-y-2.5">
+                <label
+                  htmlFor="custom-thought-input"
+                  className="block text-xs font-medium text-muted"
                 >
-                  <Pin className="h-3.5 w-3.5" />
-                  <span>Pin Thought</span>
-                </button>
-              </div>
-            </form>
-
-            <div className="mt-5 border-t border-line pt-4">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink">
-                  Currently Pinned
-                </span>
-                {pinnedQuotes.length > 1 && (
+                  Write your own motivational thought
+                </label>
+                <textarea
+                  id="custom-thought-input"
+                  rows={3}
+                  value={customThoughtDraft}
+                  onChange={(e) => setCustomThoughtDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleAddCustomThought(e);
+                    }
+                  }}
+                  placeholder="Type a line that motivates you..."
+                  className="w-full resize-none rounded-md border border-line bg-canvas px-3.5 py-2.5 font-serif text-[16px] font-bold italic leading-snug tracking-wide text-ink placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:not-italic placeholder:tracking-normal placeholder:text-faint focus:border-accent focus:outline-none dark:text-white"
+                  autoFocus
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-faint">
+                    {isPinLimitReached
+                      ? `All ${MAX_PINNED_QUOTES} pin slots are full — saves straight to your refresh rotation.`
+                      : 'Saves permanently to your thoughts list and pins above every tab.'}
+                  </span>
                   <button
-                    type="button"
-                    onClick={() => {
-                      savePinnedList([]);
-                      pushToast('Cleared all pinned thoughts', 'default');
-                    }}
-                    className="text-[11px] text-faint hover:text-danger"
+                    type="submit"
+                    disabled={!customThoughtDraft.trim()}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                   >
-                    Clear all
+                    <Pin className="h-3.5 w-3.5" />
+                    <span>
+                      {isPinLimitReached ? 'Save to Rotation' : 'Save & Pin'}
+                    </span>
                   </button>
+                </div>
+              </form>
+
+              <div className="border-t border-line pt-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-ink">
+                    Currently Pinned
+                  </span>
+                  {pinnedQuotes.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        savePinnedList([]);
+                        pushToast('Unpinned all thoughts', 'default');
+                      }}
+                      className="text-[11px] text-faint hover:text-danger"
+                    >
+                      Unpin all
+                    </button>
+                  )}
+                </div>
+                {pinnedQuotes.length === 0 ? (
+                  <p className="text-xs text-faint">
+                    No thoughts pinned yet. Click the pin icon on any daily
+                    quote or write your own above.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+                    {pinnedQuotes.map((thought, idx) => (
+                      <li
+                        key={`${thought}-${idx}`}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <p className="min-w-0 flex-1 font-serif text-[15px] font-bold italic leading-snug tracking-wide text-ink dark:text-white">
+                          “{thought}”
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => removePinnedThought(idx)}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-surface-hover hover:text-danger"
+                          title="Unpin (stays saved if it is your custom thought)"
+                          aria-label="Unpin thought"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
-              {pinnedQuotes.length === 0 ? (
-                <p className="text-xs text-faint">
-                  No thoughts pinned yet. Click the pin icon on any daily quote
-                  or write your own above.
-                </p>
-              ) : (
-                <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
-                  {pinnedQuotes.map((thought, idx) => (
-                    <li
-                      key={`${thought}-${idx}`}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                    >
-                      <p className="min-w-0 flex-1 font-serif text-[15px] font-bold italic leading-snug tracking-wide text-ink dark:text-white">
-                        “{thought}”
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => removePinnedThought(idx)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-surface-hover hover:text-danger"
-                        title="Remove this pinned thought"
-                        aria-label="Remove pinned thought"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+
+              {customQuotes.length > 0 && (
+                <div className="border-t border-line pt-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-ink">
+                      Your Saved Thoughts ({customQuotes.length})
+                    </span>
+                    <span className="text-[11px] text-faint">
+                      Included in refresh rotation
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-canvas">
+                    {customQuotes.map((thought, idx) => {
+                      const isPinnedNow = pinnedQuotes.some(
+                        (q) => q.toLowerCase() === thought.toLowerCase(),
+                      );
+                      return (
+                        <li
+                          key={`${thought}-saved-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                        >
+                          <p className="min-w-0 flex-1 font-serif text-[15px] font-bold italic leading-snug tracking-wide text-ink dark:text-white">
+                            “{thought}”
+                          </p>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => togglePinSavedCustom(thought)}
+                              className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                                isPinnedNow
+                                  ? 'bg-surface text-ink dark:text-white'
+                                  : 'text-faint hover:bg-surface-hover hover:text-ink'
+                              }`}
+                              title={
+                                isPinnedNow
+                                  ? 'Unpin from top bar'
+                                  : 'Pin above every section'
+                              }
+                              aria-label={
+                                isPinnedNow
+                                  ? 'Unpin saved thought'
+                                  : 'Pin saved thought'
+                              }
+                            >
+                              <Pin
+                                className="h-3.5 w-3.5"
+                                fill={isPinnedNow ? 'currentColor' : 'none'}
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteSavedCustomThought(thought)}
+                              className="flex h-6 w-6 items-center justify-center rounded text-faint transition-colors hover:bg-surface-hover hover:text-danger"
+                              title="Delete permanently from your thoughts"
+                              aria-label="Delete saved thought"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               )}
             </div>
           </div>

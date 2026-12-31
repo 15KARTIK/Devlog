@@ -130,6 +130,7 @@ export interface UserPreferences {
   breakDurationMinutes?: number;
   pinnedQuote?: string; // legacy single pinned thought (migrated on read)
   pinnedQuotes?: string[];
+  customQuotes?: string[]; // user-created thoughts permanently kept in the rotation pool
 }
 
 export interface DiaryData {
